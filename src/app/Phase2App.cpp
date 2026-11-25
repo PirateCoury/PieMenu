@@ -4,6 +4,7 @@
 
 #include "Phase2App.h"
 
+#include "appconfig.h"   // PIEMENU_VERSION（configure_file 生成）
 #include "HotkeyHost.h"
 #include "HotkeyInstaller.h"
 #include "MediaAction.h"
@@ -16,11 +17,15 @@
 #include "platform/WindowEnumerator.h"
 #include "ui/PieMenu.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QDebug>
 #include <QFileInfo>
+#include <QMenu>
+#include <QMessageBox>
+#include <QSystemTrayIcon>
 #include <QTimer>
 
 namespace {
@@ -353,6 +358,43 @@ int run(const Options &opt)
         }
         popupMenu();
     });
+
+    // ---- 8. 托盘常驻（docs/14 P1）--------------------------------
+    // 图标编译进 qrc（agents.md §7.6）；左键单击 = 鼠标位置唤出（与热键
+    // 同一 popupMenu 路径，D1/D2 语义一致）；右键 = 上下文菜单。
+    // 本应用无常驻主窗口，托盘即主入口（docs/14 Q3）；"退出"是 GUI
+    // 唯一正常退出途径（发布版隐藏控制台后 Ctrl+C 不可用）。
+    QSystemTrayIcon tray(QIcon(QStringLiteral(":/tray.png")));
+    tray.setToolTip(QStringLiteral("PieMenu — %1").arg(usedCombo));
+
+    QMenu trayMenu;
+    QAction *aOpen = trayMenu.addAction(QStringLiteral("打开菜单"));
+    QAction *aAbout = trayMenu.addAction(QStringLiteral("关于"));
+    trayMenu.addSeparator();
+    QAction *aQuit = trayMenu.addAction(QStringLiteral("退出"));
+    tray.setContextMenu(&trayMenu);
+
+    QObject::connect(aOpen, &QAction::triggered, &trayMenu, [&]() {
+        if (!menu.isVisible())
+            popupMenu();
+    });
+    QObject::connect(aAbout, &QAction::triggered, &trayMenu, []() {
+        QMessageBox::about(
+            nullptr, QStringLiteral("PieMenu"),
+            QStringLiteral("Windows 饼状效率菜单\nPiemenu %1\nQt %2")
+                .arg(QLatin1String(PIEMENU_VERSION), QLatin1String(QT_VERSION_STR)));
+    });
+    QObject::connect(aQuit, &QAction::triggered, &trayMenu, []() {
+        QApplication::quit();
+    });
+    QObject::connect(&tray, &QSystemTrayIcon::activated, &trayMenu,
+                     [&](QSystemTrayIcon::ActivationReason reason) {
+                         if (reason == QSystemTrayIcon::Trigger
+                             && !menu.isVisible())
+                             popupMenu();
+                     });
+    tray.show();
+    qInfo() << "[phase2] tray icon shown (left-click: popup, right-click: menu)";
 
     QApplication::exec();
     return 0;
