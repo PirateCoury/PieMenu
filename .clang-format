@@ -1,0 +1,8 @@
+# 基于 Qt 官方编码风格（WebKit 变体），配合 IDE 的 format-on-save 使用
+BasedOnStyle: WebKit
+IndentWidth: 4
+ColumnLimit: 100
+PointerAlignment: Right        # Qt 风格：QWidget *w
+AllowShortFunctionsOnASingleLine: Inline
+KeepEmptyLinesAtTheStartOfBlocks: false
+SortIncludes: true

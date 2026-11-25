@@ -1,0 +1,5 @@
+// 由 CMake 在配置期生成：cmake/appconfig.h.in → build 目录下的 appconfig.h
+// @ONLY 表示只替换 @VAR@ 形式的占位符，避免与 C++ 花括号语法冲突
+#pragma once
+
+#define PIEMENU_VERSION "@PROJECT_VERSION@"

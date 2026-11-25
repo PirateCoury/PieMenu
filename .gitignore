@@ -1,0 +1,21 @@
+# ---- 构建产物 ----
+build/
+dist/
+
+# ---- IDE / 编辑器 ----
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeSettings.json
+compile_commands.json
+
+# ---- CMake 中间文件（若曾在源码树内直接跑过 cmake）----
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+
+# ---- 系统杂物 ----
+Thumbs.db
+Desktop.ini
+.DS_Store
