@@ -130,9 +130,26 @@ bool AppConfig::load(const QString &path, AppConfig *out, QString *error)
             spec.targetAppId = so.value(QLatin1String("targetAppId")).toString().trimmed();
             if (spec.targetAppId.isEmpty())
                 return fail(badField(path, i, "targetAppId"));
-            spec.mediaAction = so.value(QLatin1String("action")).toString().trimmed();
+            // docs/11 Q2：action 白名单，未知值配置即报错（提前拦截）
+            spec.mediaAction =
+                so.value(QLatin1String("action")).toString().trimmed().toLower();
             if (spec.mediaAction.isEmpty())
                 return fail(badField(path, i, "action"));
+            static const char *kMediaActions[] = {
+                "playpause", "play", "pause", "next", "previous"
+            };
+            bool knownAction = false;
+            for (const char *a : kMediaActions) {
+                if (spec.mediaAction == QLatin1String(a)) {
+                    knownAction = true;
+                    break;
+                }
+            }
+            if (!knownAction)
+                return fail(badField(path, i, "action")
+                            + QStringLiteral(" (unknown '%1', valid: "
+                                             "playPause/play/pause/next/previous)")
+                                .arg(spec.mediaAction));
         }
 
         result.sectors.append(spec);
