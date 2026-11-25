@@ -6,6 +6,7 @@
 
 #include "HotkeyHost.h"
 #include "HotkeyInstaller.h"
+#include "MediaAction.h"
 #include "SectorAction.h"
 #include "config/AppConfig.h"
 #include "platform/DpiHelper.h"
@@ -63,6 +64,9 @@ int run(const Options &opt)
     for (const SectorSpec &s : std::as_const(cfg.sectors))
         mainTitles << s.displayName;
     menu.setSectorTitles(mainTitles);
+
+    // 阶段3：SMTC 控制器（懒初始化，首次媒体命令才建工作线程）
+    Pk::SmtcController media;
 
     const int warmSide = int(cfg.menu.radius * 2 + 2);
     menu.resize(warmSide, warmSide);
@@ -129,11 +133,12 @@ int run(const Options &opt)
                                          << "- input injection lands in phase 4";
                                  menu.closeMenu();
                                  return;
-                             case SectorSpec::Type::Media:
-                                 qInfo() << "[phase2] media sector" << spec.displayName
-                                         << "- SMTC lands in phase 3";
-                                 menu.closeMenu();
-                                 return;
+                            case SectorSpec::Type::Media:
+                                // docs/11 §5：菜单保持显示，命令结果经
+                                // commandFinished 反馈（ok → 关闭；失败 →
+                                // hub 提示后自动关闭，MUST NOT 静默，§7.5）
+                                MediaActions::executeMedia(spec, media);
+                                return;
                              }
                              return;
                          }
@@ -176,6 +181,34 @@ int run(const Options &opt)
         }
         mode = Mode::Main;   // 下次弹出回到主菜单
     });
+
+    // ---- 5b. 媒体命令结果反馈（docs/11 §5） -----------------------
+    QObject::connect(&media, &Pk::SmtcController::commandFinished, &menu,
+                     [&](const QString &appId, Pk::MediaCommand cmd, bool ok,
+                         const QString &error, const QString &verify) {
+                         Q_UNUSED(cmd);
+                         if (ok) {
+                             qInfo() << "[phase2] media OK appId=" << appId
+                                     << "verify="
+                                     << (verify.isEmpty()
+                                             ? QStringLiteral("(no event within 2s)")
+                                             : verify);
+                             menu.closeMenu();
+                             return;
+                         }
+                         qWarning() << "[phase2] media FAILED appId=" << appId
+                                    << "-" << error;
+                         // 控制台日志保持 ASCII；用户文案在 hub 显示（中文）
+                         QString userMsg;
+                         if (error == QLatin1String("no-active-session"))
+                             userMsg = QStringLiteral("未找到 %1 的活跃媒体会话")
+                                           .arg(appId);
+                         else if (error == QLatin1String("service-not-ready"))
+                             userMsg = QStringLiteral("媒体服务未就绪，请稍后再试");
+                         else
+                             userMsg = QStringLiteral("媒体操作失败");
+                         menu.showHubMessage(userMsg, 1500);
+                     });
 
     // ---- 6. 弹出动作（热键 toggle / popup-now 共用） -------------
     QElapsedTimer latency;

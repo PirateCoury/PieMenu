@@ -12,6 +12,7 @@
 //   阶段4 →  SendInput 快捷操作
 // ============================================================
 
+#include "app/MediaAction.h"
 #include "app/Phase0Slices.h"
 #include "app/Phase1Demo.h"
 #include "app/Phase2App.h"
@@ -38,6 +39,7 @@ int main(int argc, char *argv[])
     QString target = QStringLiteral("notepad");
     int activate = -1;
     bool phase1 = false;
+    bool smtcScan = false;
     bool help = false;
 
     Phase1Demo::Options p1;
@@ -54,6 +56,8 @@ int main(int argc, char *argv[])
             activate = a.mid(11).toInt();
         else if (a == QStringLiteral("--phase1"))
             phase1 = true;
+        else if (a == QStringLiteral("--smtc-scan"))
+            smtcScan = true;
         else if (a == QStringLiteral("--popup-now")) {
             p1.popupNow = true;
             p2.popupNow = true;
@@ -83,6 +87,7 @@ int main(int argc, char *argv[])
         qInfo() << "    --timeout=ms         auto-exit after ms (testing aid)";
         qInfo() << "    --phase1             phase-1 demo: hotkey menu, log-only sectors";
         qInfo() << "      [--sectors=8] [--radius=180] [--inner=60] [--ms=200]";
+        qInfo() << "    --smtc-scan          list SMTC media sessions (appId discovery)";
         qInfo() << "    --slice=1..5         phase-0 validation slices (docs/08)";
         qInfo() << "      [--target=xxx] [--activate=N]";
         return 0;
@@ -108,6 +113,9 @@ int main(int argc, char *argv[])
             p1.sectors = 36;
         return Phase1Demo::run(p1);
     }
+
+    if (smtcScan)
+        return MediaActions::runScanTool();
 
     return Phase2App::run(p2);
 }

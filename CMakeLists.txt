@@ -50,6 +50,8 @@ qt_add_executable(PieMenu
     src/app/Phase1Demo.cpp
     src/app/Phase2App.h
     src/app/Phase2App.cpp
+    src/app/MediaAction.h
+    src/app/MediaAction.cpp
     src/app/SectorAction.h
     src/app/SectorAction.cpp
     src/platform/DpiHelper.h
@@ -62,11 +64,14 @@ qt_add_executable(PieMenu
     src/platform/InputInjector.cpp
     src/platform/WindowEnumerator.h
     src/platform/WindowEnumerator.cpp
+    src/platform/SmtcController.h
+    src/platform/SmtcController.cpp
     src/ui/PieMenu.h
     src/ui/PieMenu.cpp
 )
 
-target_link_libraries(PieMenu PRIVATE Qt6::Widgets user32 shcore)
+# windowsapp.lib：WinRT 激活工厂伞库（阶段3 SMTC，docs/11）
+target_link_libraries(PieMenu PRIVATE Qt6::Widgets user32 shcore windowsapp)
 target_include_directories(PieMenu PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src
