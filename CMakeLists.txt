@@ -39,8 +39,11 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
 # 头文件也列进源码列表：AUTOMOC 依赖它发现 Q_OBJECT 并生成 moc 代码
 qt_add_executable(PieMenu
     src/main.cpp
+    src/app/HotkeyHost.h
     src/app/Phase0Slices.h
     src/app/Phase0Slices.cpp
+    src/app/Phase1Demo.h
+    src/app/Phase1Demo.cpp
     src/platform/DpiHelper.h
     src/platform/DpiHelper.cpp
     src/platform/ForegroundTracker.h
@@ -51,6 +54,8 @@ qt_add_executable(PieMenu
     src/platform/InputInjector.cpp
     src/platform/WindowEnumerator.h
     src/platform/WindowEnumerator.cpp
+    src/ui/PieMenu.h
+    src/ui/PieMenu.cpp
 )
 
 target_link_libraries(PieMenu PRIVATE Qt6::Widgets user32 shcore)
