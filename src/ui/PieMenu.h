@@ -75,5 +75,6 @@ private:
     int highlighted_ = -1;
     qreal currentRadius_ = 0;
     bool allowAutoClose_ = false;   // 弹出后 200ms 防护期内的失活不关闭
+    bool closing_ = false;          // 防止 hide() 期间 WM_ACTIVATE 重入导致二次发射
     QPropertyAnimation *expand_ = nullptr;
 };

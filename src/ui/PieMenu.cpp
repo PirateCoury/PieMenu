@@ -65,6 +65,7 @@ void PieMenu::popupAt(const QPointF &logicalCenter)
     move(qRound(logicalCenter.x() - side / 2), qRound(logicalCenter.y() - side / 2));
 
     highlighted_ = -1;
+    closing_ = false;
     allowAutoClose_ = false;
     QTimer::singleShot(kAutoCloseGuardMs, this,
                        [this] { allowAutoClose_ = true; });
@@ -78,8 +79,13 @@ void PieMenu::popupAt(const QPointF &logicalCenter)
 
 void PieMenu::closeMenu()
 {
-    if (!isVisible())
+    // 用 closing_ 标志而非 isVisible() 判断：hide() 过程中 Win32 会同步送达
+    // WM_ACTIVATE（失活）→ Qt 的 WindowDeactivate → 重入本函数；
+    // 此时 Qt 可见标志尚未翻转，isVisible() 守卫会被穿透，
+    // 造成 menuClosed 二次发射（实测复现）
+    if (closing_ || !isVisible())
         return;
+    closing_ = true;
     if (expand_)
         expand_->stop();
     hide();
@@ -300,8 +306,17 @@ void PieMenu::keyPressEvent(QKeyEvent *e)
 bool PieMenu::event(QEvent *e)
 {
     // 失活自动关闭：用户点击了别处 / Alt-Tab 走人（防护期内除外）
-    if (e->type() == QEvent::WindowDeactivate && allowAutoClose_) {
-        closeMenu();
+    if (e->type() == QEvent::WindowDeactivate) {
+        if (allowAutoClose_) {
+            closeMenu();
+            return true;
+        }
+        // 防护期内失活（激活过程被干扰的边缘场景）：
+        // 防护期结束仍未重新获焦则补关闭
+        QTimer::singleShot(kAutoCloseGuardMs, this, [this] {
+            if (isVisible() && !isActiveWindow())
+                closeMenu();
+        });
         return true;
     }
     return QWidget::event(e);
