@@ -90,6 +90,8 @@ int main(int argc, char *argv[])
         qInfo() << "    --smtc-scan          list SMTC media sessions (appId discovery)";
         qInfo() << "    --slice=1..5         phase-0 validation slices (docs/08)";
         qInfo() << "      [--target=xxx] [--activate=N]";
+        qInfo() << "note: shortcut sectors inject keys via SendInput after focus";
+        qInfo() << "      transfer; anti-cheat / security software may block them";
         return 0;
     }
 

@@ -12,6 +12,7 @@
 #include "platform/DpiHelper.h"
 #include "platform/ForegroundTracker.h"
 #include "platform/HotkeyManager.h"
+#include "platform/InputInjector.h"
 #include "platform/WindowEnumerator.h"
 #include "ui/PieMenu.h"
 
@@ -24,6 +25,9 @@
 namespace {
 
 enum class Mode { Main, Picker };
+
+// docs/12 Q4：焦点转移后注入延迟（agents.md §7.4 30–80ms 中值）
+constexpr int kInjectDelayMs = 50;
 
 } // namespace
 
@@ -80,6 +84,8 @@ int run(const Options &opt)
     QPointF lastCenter;
     QList<WindowEntry> pickerEntries;
     const int pickerCount = qMax(1, cfg.sectors.size());   // Q4
+    QString pendingShortcutKeys;     // docs/12 §5：非空 = 关菜单后待注入
+    quintptr pendingShortcutTarget = 0;   // 0 = 注入原前台；非 0 = 先激活该 hwnd
 
     // ---- 4. 扇区激活 ---------------------------------------------
     QObject::connect(&menu, &PieMenu::sectorActivated, &menu,
@@ -127,12 +133,33 @@ int run(const Options &opt)
                                  menu.closeMenu();
                                  return;
                              }
-                             case SectorSpec::Type::Shortcut:
-                                 qInfo() << "[phase2] shortcut sector"
-                                         << spec.displayName
-                                         << "- input injection lands in phase 4";
-                                 menu.closeMenu();
+                             case SectorSpec::Type::Shortcut: {
+                                 // docs/12 §3.1：targetAppId 非空时点击时
+                                 // 实时解析进程名；找不到 → hub 提示不注入
+                                 quintptr targetHwnd = 0;
+                                 if (!spec.targetAppId.isEmpty()) {
+                                     targetHwnd = WindowEnumerator::findByProcessName(
+                                         spec.targetAppId);
+                                     if (!targetHwnd) {
+                                         qWarning() << "[phase2] shortcut target not"
+                                                    << "found:" << spec.targetAppId;
+                                         menu.showHubMessage(
+                                             QStringLiteral("未找到目标应用窗口：%1")
+                                                 .arg(spec.targetAppId),
+                                             1500);
+                                         return;   // 菜单保持显示
+                                     }
+                                 }
+                                 qInfo() << "[phase2] shortcut queued:" << spec.keys
+                                         << (targetHwnd
+                                                 ? "target=0x"
+                                                       + QString::number(targetHwnd, 16)
+                                                 : QStringLiteral("target=original fg"));
+                                 pendingShortcutKeys = spec.keys;
+                                 pendingShortcutTarget = targetHwnd;
+                                 menu.closeMenu();   // menuClosed 负责焦点转移+调度
                                  return;
+                             }
                             case SectorSpec::Type::Media:
                                 // docs/11 §5：菜单保持显示，命令结果经
                                 // commandFinished 反馈（ok → 关闭；失败 →
@@ -171,6 +198,46 @@ int run(const Options &opt)
 
     // ---- 5. 关闭 → 焦点恢复（switchWindow 成功时留给目标） --------
     QObject::connect(&menu, &PieMenu::menuClosed, &menu, [&]() {
+        if (!pendingShortcutKeys.isEmpty()) {
+            // docs/12 §3.2 时序：焦点转移 → 延迟 50ms → SendInput（Q4）
+            const QString keys = pendingShortcutKeys;
+            const quintptr target = pendingShortcutTarget;
+            const quintptr expectFg = (target != 0) ? target : originalFg;
+            pendingShortcutKeys.clear();
+            pendingShortcutTarget = 0;
+
+            const bool activated = ForegroundTracker::activateWindow(expectFg);
+            if (target != 0)
+                qInfo() << "[phase2] shortcut target activated=" << activated
+                        << "(fg stays with target)";
+            else
+                qInfo() << "[phase2] menu closed, focus restored";
+
+            QTimer::singleShot(kInjectDelayMs, QApplication::instance(),
+                               [keys, expectFg, &menu, &lastCenter] {
+                                   // 发送前复核前台归属（50ms 内可能被抢走）
+                                   const quintptr fgNow =
+                                       ForegroundTracker::foregroundWindow();
+                                   if (fgNow != expectFg)
+                                       qWarning() << "[phase2] WARN: foreground changed"
+                                                  << "before inject -> 0x"
+                                                  + QString::number(fgNow, 16);
+                                   const bool ok = InputInjector::sendShortcut(keys);
+                                   if (ok) {
+                                       qInfo() << "[phase2] injected:" << keys
+                                               << "(API accepted)";
+                                       return;
+                                   }
+                                   // docs/12 Q1：API 拒绝 → 菜单原位重现 + hub 提示
+                                   qWarning() << "[phase2] inject FAILED (API):" << keys;
+                                   menu.popupAt(lastCenter);
+                                   menu.showHubMessage(
+                                       QStringLiteral("注入被系统拒绝（可能被安全软件拦截）"),
+                                       2000);
+                               });
+            mode = Mode::Main;
+            return;
+        }
         if (switchedToWindow) {
             // 目标窗口已是前台，不要再把焦点拉回原窗口
             qInfo() << "[phase2] menu closed (target owns foreground)";
@@ -217,6 +284,8 @@ int run(const Options &opt)
         originalFg = ForegroundTracker::foregroundWindow();
         switchedToWindow = false;
         mode = Mode::Main;
+        pendingShortcutKeys.clear();     // 防御：新弹出前复位待注入状态
+        pendingShortcutTarget = 0;
         menu.setSectorTitles(mainTitles);
         const QPoint cur = DpiHelper::cursorPhysicalPos();
         lastCenter = DpiHelper::physicalToLogical(cur);
