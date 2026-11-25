@@ -46,3 +46,13 @@ QList<WindowEntry> WindowEnumerator::visibleTopLevelWindows()
     EnumWindows(enumProc, reinterpret_cast<LPARAM>(&result));
     return result;
 }
+
+quintptr WindowEnumerator::findByProcessName(const QString &processName)
+{
+    const QList<WindowEntry> windows = visibleTopLevelWindows();
+    for (const WindowEntry &e : windows) {
+        if (e.identity.processName.compare(processName, Qt::CaseInsensitive) == 0)
+            return e.hwnd;
+    }
+    return 0;
+}

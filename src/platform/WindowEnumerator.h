@@ -26,4 +26,8 @@ class WindowEnumerator
 {
 public:
     static QList<WindowEntry> visibleTopLevelWindows();
+
+    // 阶段4（docs/12 §5）：按进程名精确匹配（大小写不敏感）返回第一个
+    // 可见顶层窗口；0 = 无匹配（shortcut 扇区 targetAppId 解析用）
+    static quintptr findByProcessName(const QString &processName);
 };
