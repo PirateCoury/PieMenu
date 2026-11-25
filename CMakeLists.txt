@@ -39,11 +39,19 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
 # 头文件也列进源码列表：AUTOMOC 依赖它发现 Q_OBJECT 并生成 moc 代码
 qt_add_executable(PieMenu
     src/main.cpp
+    src/config/AppConfig.h
+    src/config/AppConfig.cpp
     src/app/HotkeyHost.h
+    src/app/HotkeyInstaller.h
+    src/app/HotkeyInstaller.cpp
     src/app/Phase0Slices.h
     src/app/Phase0Slices.cpp
     src/app/Phase1Demo.h
     src/app/Phase1Demo.cpp
+    src/app/Phase2App.h
+    src/app/Phase2App.cpp
+    src/app/SectorAction.h
+    src/app/SectorAction.cpp
     src/platform/DpiHelper.h
     src/platform/DpiHelper.cpp
     src/platform/ForegroundTracker.h

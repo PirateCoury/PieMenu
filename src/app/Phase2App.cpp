@@ -1,0 +1,240 @@
+// ============================================================
+// Phase2App 实现 — 配置驱动 + 窗口选择器（docs/10 阶段2规格）
+// ============================================================
+
+#include "Phase2App.h"
+
+#include "HotkeyHost.h"
+#include "HotkeyInstaller.h"
+#include "SectorAction.h"
+#include "config/AppConfig.h"
+#include "platform/DpiHelper.h"
+#include "platform/ForegroundTracker.h"
+#include "platform/HotkeyManager.h"
+#include "platform/WindowEnumerator.h"
+#include "ui/PieMenu.h"
+
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QDebug>
+#include <QFileInfo>
+#include <QTimer>
+
+namespace {
+
+enum class Mode { Main, Picker };
+
+} // namespace
+
+namespace Phase2App {
+
+int run(const Options &opt)
+{
+    // ---- 1. 配置（Q2：exe 同目录 config.json，缺失则生成默认） ----
+    const QString configPath = opt.configPath.isEmpty()
+        ? QCoreApplication::applicationDirPath() + QStringLiteral("/config.json")
+        : opt.configPath;
+
+    AppConfig cfg;
+    QString cfgError;
+    if (!QFileInfo::exists(configPath)) {
+        if (!AppConfig::writeDefault(configPath, &cfgError)) {
+            qWarning() << "[phase2]" << cfgError;
+            return 2;
+        }
+        qInfo() << "[phase2] default config generated:" << configPath;
+    }
+    if (!AppConfig::load(configPath, &cfg, &cfgError)) {
+        qWarning() << "[phase2]" << cfgError;
+        return 2;
+    }
+    qInfo() << "[phase2] config loaded:" << configPath
+            << "sectors=" << cfg.sectors.size();
+
+    // ---- 2. 菜单 + 启动预热（阶段1结论） -------------------------
+    PieMenu menu;
+    PieMenuConfig menuCfg;
+    menuCfg.radius = cfg.menu.radius;
+    menuCfg.innerRadius = cfg.menu.innerRadius;
+    menuCfg.animationMs = cfg.menu.animationMs;
+    menu.applyConfig(menuCfg);
+
+    QStringList mainTitles;
+    for (const SectorSpec &s : std::as_const(cfg.sectors))
+        mainTitles << s.displayName;
+    menu.setSectorTitles(mainTitles);
+
+    const int warmSide = int(cfg.menu.radius * 2 + 2);
+    menu.resize(warmSide, warmSide);
+    menu.winId();    // 提前创建原生窗口
+    menu.grab();     // 离屏渲染一帧，预热绘制管线与字体
+
+    // ---- 3. 状态 -------------------------------------------------
+    Mode mode = Mode::Main;
+    quintptr originalFg = 0;
+    bool switchedToWindow = false;   // 本轮是否已把目标窗口置前
+    QPointF lastCenter;
+    QList<WindowEntry> pickerEntries;
+    const int pickerCount = qMax(1, cfg.sectors.size());   // Q4
+
+    // ---- 4. 扇区激活 ---------------------------------------------
+    QObject::connect(&menu, &PieMenu::sectorActivated, &menu,
+                     [&](int idx) {
+                         if (mode == Mode::Main) {
+                             const SectorSpec &spec = cfg.sectors.at(idx);
+                             switch (spec.type) {
+                             case SectorSpec::Type::SwitchWindow:
+                                 // 进入选择器（Q1 方案 B）：原地重建，不关菜单
+                                 {
+                                     QList<WindowEntry> wins =
+                                         WindowEnumerator::visibleTopLevelWindows();
+                                     if (wins.isEmpty()) {
+                                         qWarning() << "[phase2] no eligible windows";
+                                         menu.closeMenu();
+                                         return;
+                                     }
+                                     if (wins.size() > pickerCount)
+                                         wins = wins.mid(0, pickerCount);
+                                     pickerEntries = wins;
+
+                                     QStringList titles;
+                                     for (const WindowEntry &e : std::as_const(wins))
+                                         titles << e.identity.processName
+                                                + QStringLiteral(" - ")
+                                                + e.identity.title;
+
+                                     mode = Mode::Picker;
+                                     menu.setSectorTitles(titles);
+                                     QElapsedTimer pickerLatency;
+                                     pickerLatency.start();
+                                     menu.popupAt(lastCenter);   // 原地重播动画
+                                     ForegroundTracker::activateWindow(menu.winId());
+                                     qInfo() << "[phase2] picker latency:"
+                                             << pickerLatency.elapsed() << "ms";
+                                 }
+                                 return;
+                             case SectorSpec::Type::Launch: {
+                                 QString actionError;
+                                 if (SectorActions::executeLaunch(spec, &actionError))
+                                     qInfo() << "[phase2] launched:" << spec.displayName;
+                                 else
+                                     qWarning() << "[phase2] launch FAILED for"
+                                                << spec.displayName << "-" << actionError;
+                                 menu.closeMenu();
+                                 return;
+                             }
+                             case SectorSpec::Type::Shortcut:
+                                 qInfo() << "[phase2] shortcut sector"
+                                         << spec.displayName
+                                         << "- input injection lands in phase 4";
+                                 menu.closeMenu();
+                                 return;
+                             case SectorSpec::Type::Media:
+                                 qInfo() << "[phase2] media sector" << spec.displayName
+                                         << "- SMTC lands in phase 3";
+                                 menu.closeMenu();
+                                 return;
+                             }
+                             return;
+                         }
+
+                         // ---- Picker 模式：切换到选中窗口 ----
+                         if (idx < 0 || idx >= pickerEntries.size())
+                             return;
+                         const WindowEntry &we = pickerEntries.at(idx);
+                         const bool ok = ForegroundTracker::activateWindow(we.hwnd);
+                         switchedToWindow = ok;
+                         if (ok) {
+                             qInfo() << "[phase2] switch -> hwnd=0x"
+                                     + QString::number(we.hwnd, 16)
+                                     << "pid=" << we.identity.pid
+                                     << "proc=" << we.identity.processName;
+                             // T-A 验收留痕：400ms 后确认前台归属
+                             const quintptr target = we.hwnd;
+                             QTimer::singleShot(400, QApplication::instance(),
+                                                [target] {
+                                                    qInfo() << "[phase2] switch verify: fgIsTarget="
+                                                            << (ForegroundTracker::foregroundWindow()
+                                                                == target);
+                                                });
+                         } else {
+                             qWarning() << "[phase2] switch FAILED for hwnd=0x"
+                                        + QString::number(we.hwnd, 16);
+                         }
+                         menu.closeMenu();
+                     });
+
+    // ---- 5. 关闭 → 焦点恢复（switchWindow 成功时留给目标） --------
+    QObject::connect(&menu, &PieMenu::menuClosed, &menu, [&]() {
+        if (switchedToWindow) {
+            // 目标窗口已是前台，不要再把焦点拉回原窗口
+            qInfo() << "[phase2] menu closed (target owns foreground)";
+            switchedToWindow = false;
+        } else if (originalFg) {
+            ForegroundTracker::activateWindow(originalFg);
+            qInfo() << "[phase2] menu closed, focus restored";
+        }
+        mode = Mode::Main;   // 下次弹出回到主菜单
+    });
+
+    // ---- 6. 弹出动作（热键 toggle / popup-now 共用） -------------
+    QElapsedTimer latency;
+    auto popupMenu = [&]() {
+        // agents.md §7.2 步骤1：唤出瞬间先记录前台窗口
+        originalFg = ForegroundTracker::foregroundWindow();
+        switchedToWindow = false;
+        mode = Mode::Main;
+        menu.setSectorTitles(mainTitles);
+        const QPoint cur = DpiHelper::cursorPhysicalPos();
+        lastCenter = DpiHelper::physicalToLogical(cur);
+
+        latency.restart();
+        menu.popupAt(lastCenter);
+        ForegroundTracker::activateWindow(menu.winId());   // native 辅助获焦
+        qInfo() << "[phase2] popup latency:" << latency.elapsed() << "ms";
+    };
+
+    if (opt.popupNow) {
+        // 验证模式：立即弹出（T-C/T-E 自动化自检）
+        popupMenu();
+        qInfo() << "[phase2] cursorLogical=" << lastCenter
+                << "windowTopLeft=" << menu.pos();
+        if (opt.timeoutMs > 0) {
+            QTimer::singleShot(opt.timeoutMs, QApplication::instance(), [] {
+                qInfo() << "[phase2] timeout, exiting";
+                QApplication::quit();
+            });
+        }
+        QApplication::exec();
+        ForegroundTracker::activateWindow(originalFg);   // 兕底恢复
+        return 0;
+    }
+
+    // ---- 7. 热键（首选来自配置，失败降级） -----------------------
+    HotkeyManager mgr;
+    HotkeyHost host(&mgr);
+    const quintptr hostHwnd = host.winId();
+
+    const QString usedCombo =
+        registerHotkeyWithFallback(mgr, hostHwnd, 1, cfg.hotkey);
+    if (usedCombo.isEmpty()) {
+        qWarning() << "[phase2] FAIL: hotkey registration failed (all candidates)";
+        return 1;
+    }
+    qInfo() << "[phase2] hotkey:" << usedCombo
+            << "- press to toggle menu (Ctrl+C quits)";
+
+    QObject::connect(&mgr, &HotkeyManager::triggered, &mgr, [&]() {
+        if (menu.isVisible()) {
+            qInfo() << "[phase2] hotkey toggled -> close";
+            menu.closeMenu();   // menuClosed 处理器负责恢复焦点
+            return;
+        }
+        popupMenu();
+    });
+
+    QApplication::exec();
+    return 0;
+}
+
+} // namespace Phase2App
