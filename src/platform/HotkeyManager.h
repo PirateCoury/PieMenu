@@ -25,6 +25,7 @@ enum Modifier : quint32 {
 enum VirtualKey : quint32 {
     VkEscape = 0x1B,       // VK_ESCAPE
     VkReturn = 0x0D,       // VK_RETURN
+    VkP      = 0x50,       // VK 'P'
     VkSpace  = 0x20,       // VK_SPACE
 };
 } // namespace Pk

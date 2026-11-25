@@ -6,6 +6,8 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <QDebug>
+
 #include "HotkeyManager.h"
 
 HotkeyManager::HotkeyManager(QObject *parent) : QObject(parent) {}
@@ -20,8 +22,15 @@ bool HotkeyManager::registerHotkey(quintptr hwndValue, quint32 id,
 {
     const HWND hwnd = reinterpret_cast<HWND>(hwndValue);
     if (!RegisterHotKey(hwnd, static_cast<int>(id),
-                        static_cast<UINT>(modifiers), static_cast<UINT>(virtualKey)))
+                        static_cast<UINT>(modifiers), static_cast<UINT>(virtualKey))) {
+        // 失败原因很关键：1409 = 组合键已被其它程序全局注册（如 PowerToys Run）
+        const DWORD gle = GetLastError();
+        qWarning() << "[HotkeyManager] RegisterHotKey failed, gle=" << gle
+                   << (gle == ERROR_HOTKEY_ALREADY_REGISTERED
+                           ? "(already registered by another app)"
+                           : "");
         return false;
+    }
     regs_.append(Registration{hwndValue, id});
     return true;
 }
