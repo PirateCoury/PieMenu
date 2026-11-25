@@ -65,6 +65,7 @@ void PieMenu::popupAt(const QPointF &logicalCenter)
     move(qRound(logicalCenter.x() - side / 2), qRound(logicalCenter.y() - side / 2));
 
     highlighted_ = -1;
+    hubMessage_.clear();
     closing_ = false;
     allowAutoClose_ = false;
     QTimer::singleShot(kAutoCloseGuardMs, this,
@@ -86,10 +87,19 @@ void PieMenu::closeMenu()
     if (closing_ || !isVisible())
         return;
     closing_ = true;
+    hubMessage_.clear();
     if (expand_)
         expand_->stop();
     hide();
     emit menuClosed();
+}
+
+void PieMenu::showHubMessage(const QString &text, int closeAfterMs)
+{
+    hubMessage_ = text;
+    update();
+    if (closeAfterMs > 0)
+        QTimer::singleShot(closeAfterMs, this, &PieMenu::closeMenu);
 }
 
 void PieMenu::setCurrentRadius(qreal r)
@@ -222,6 +232,14 @@ void PieMenu::paintEvent(QPaintEvent *)
         const QString elided = fm.elidedText(titles_.at(i), Qt::ElideRight, 132);
         p.drawText(QRectF(pt - QPointF(70, 12), QSizeF(140, 24)),
                    Qt::AlignCenter, elided);
+    }
+
+    if (!hubMessage_.isEmpty()) {
+        // 反馈消息（媒体命令失败原因等）：常规字重，自动换行居中
+        p.setFont(f);
+        p.drawText(QRectF(c.x() - 80, c.y() - 22, 160, 44),
+                   Qt::AlignCenter | Qt::TextWordWrap, hubMessage_);
+        return;
     }
 
     QFont hf = f;

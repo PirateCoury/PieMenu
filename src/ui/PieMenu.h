@@ -41,6 +41,10 @@ public:
     // 关闭菜单（Esc / 激活完成 / 失活等），发出 menuClosed()
     void closeMenu();
 
+    // 阶段 3（docs/11 §5）：在中心枢纽显示反馈文字（如媒体命令失败原因），
+    // closeAfterMs 毫秒后自动关闭菜单；弹出/关闭时自动清除
+    void showHubMessage(const QString &text, int closeAfterMs = 1500);
+
     qreal currentRadius() const { return currentRadius_; }
     void setCurrentRadius(qreal r);
 
@@ -72,6 +76,7 @@ private:
 
     PieMenuConfig cfg_;
     QStringList titles_;
+    QString hubMessage_;            // 非空时 hub 显示该反馈文字（docs/11）
     int highlighted_ = -1;
     qreal currentRadius_ = 0;
     bool allowAutoClose_ = false;   // 弹出后 200ms 防护期内的失活不关闭
