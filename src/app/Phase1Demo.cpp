@@ -5,6 +5,7 @@
 #include "Phase1Demo.h"
 
 #include "HotkeyHost.h"
+#include "HotkeyInstaller.h"
 #include "platform/DpiHelper.h"
 #include "platform/ForegroundTracker.h"
 #include "platform/HotkeyManager.h"
@@ -32,18 +33,7 @@ QStringList defaultSectorTitles(int n)
     return out;
 }
 
-// 热键降级链：Alt+Space 为产品默认，被占用时降级（阶段0切片1结论）
-struct Combo {
-    quint32 mods;
-    quint32 vk;
-    const char *label;
-};
-
-const Combo kHotkeyCandidates[] = {
-    {Pk::ModAlt, Pk::VkSpace, "Alt+Space"},
-    {Pk::ModControl | Pk::ModAlt, Pk::VkP, "Ctrl+Alt+P"},
-    {Pk::ModControl | Pk::ModShift, Pk::VkP, "Ctrl+Shift+P"},
-};
+// 热键降级链已提取为 registerHotkeyWithFallback（HotkeyInstaller.h）共享
 
 } // namespace
 
@@ -117,20 +107,14 @@ int run(const Options &opt)
     HotkeyHost host(&mgr);
     const quintptr hostHwnd = host.winId();
 
-    QString comboLabel;
-    for (const Combo &c : kHotkeyCandidates) {
-        if (mgr.registerHotkey(hostHwnd, 1, c.mods, c.vk)) {
-            comboLabel = QString::fromLatin1(c.label);
-            break;
-        }
-    }
-    if (comboLabel.isEmpty()) {
+    const QString usedCombo =
+        registerHotkeyWithFallback(mgr, hostHwnd, 1,
+                                   QStringLiteral("Alt+Space"));
+    if (usedCombo.isEmpty()) {
         qWarning() << "[phase1] FAIL: all candidate hotkeys rejected";
         return 1;
     }
-    if (comboLabel != QLatin1String("Alt+Space"))
-        qWarning() << "[phase1] note: Alt+Space taken, using fallback";
-    qInfo() << "[phase1] hotkey registered:" << comboLabel
+    qInfo() << "[phase1] hotkey registered:" << usedCombo
             << "- press to toggle menu (Ctrl+C quits)";
 
     QElapsedTimer latency;
