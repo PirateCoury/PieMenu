@@ -36,12 +36,28 @@ configure_file(cmake/appconfig.h.in ${CMAKE_CURRENT_BINARY_DIR}/appconfig.h @ONL
 find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
 
 # ---- 主程序 ----------------------------------------------------
+# 头文件也列进源码列表：AUTOMOC 依赖它发现 Q_OBJECT 并生成 moc 代码
 qt_add_executable(PieMenu
     src/main.cpp
+    src/app/Phase0Slices.h
+    src/app/Phase0Slices.cpp
+    src/platform/DpiHelper.h
+    src/platform/DpiHelper.cpp
+    src/platform/ForegroundTracker.h
+    src/platform/ForegroundTracker.cpp
+    src/platform/HotkeyManager.h
+    src/platform/HotkeyManager.cpp
+    src/platform/InputInjector.h
+    src/platform/InputInjector.cpp
+    src/platform/WindowEnumerator.h
+    src/platform/WindowEnumerator.cpp
 )
 
-target_link_libraries(PieMenu PRIVATE Qt6::Widgets)
-target_include_directories(PieMenu PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(PieMenu PRIVATE Qt6::Widgets user32 shcore)
+target_include_directories(PieMenu PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
 
 if(MSVC)
     # /utf-8       源码/执行字符集 = UTF-8（代码含中文注释必需，否则报 C4819）
