@@ -24,15 +24,13 @@ Visual Studio 2022（含"使用 C++ 的桌面开发"工作负载）、
 Qt 6.2+ 的 **MSVC 2019/2022 64-bit** 套件、CMake ≥ 3.21、Git。
 
 ```powershell
-# 开发构建（Debug）
+# 本机：QT_ROOT_DIR 已配置（D:\Qt\6.5.3\msvc2019_64），新开终端无需 -QtRoot：
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1      # 开发构建（Debug）
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1    # 一键打包 → dist\ 便携 zip
+
+# 其他机器：显式传 -QtRoot，或先 setx QT_ROOT_DIR C:\Qt\6.5.3\msvc2019_64
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -QtRoot C:\Qt\6.5.3\msvc2019_64
-
-# 一键打包 = Release 编译 + windeployqt 收集依赖 + 生成 dist\ 下的便携 zip
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -QtRoot C:\Qt\6.5.3\msvc2019_64
 ```
-
-可先把 Qt 路径写入环境变量省去 `-QtRoot` 参数：
-`setx QT_ROOT_DIR C:\Qt\6.5.3\msvc2019_64`（重开终端生效）
 
 ## 文档索引
 
