@@ -147,7 +147,8 @@ int run(const Options &opt)
                                              QStringLiteral("未找到目标应用窗口：%1")
                                                  .arg(spec.targetAppId),
                                              1500);
-                                         return;   // 菜单保持显示
+                                         return;   // 不注入；toast 1.5s 后经
+                                                   // showHubMessage 定时器自动关菜单
                                      }
                                  }
                                  qInfo() << "[phase2] shortcut queued:" << spec.keys
