@@ -213,12 +213,15 @@ void PieMenu::paintEvent(QPaintEvent *)
     QFont f = p.font();
     f.setPointSize(9);
     p.setFont(f);
+    const QFontMetrics fm = p.fontMetrics();
     const qreal rMid = (outer + inner) / 2;
     for (int i = 0; i < n; ++i) {
         const QPointF pt = compassPoint(c, rMid, (i + 0.5) * span);
         p.setPen(kTextBright);
+        // 长标题（如窗口选择器的进程名 - 标题）省略号截断，避免溢出扇区
+        const QString elided = fm.elidedText(titles_.at(i), Qt::ElideRight, 132);
         p.drawText(QRectF(pt - QPointF(70, 12), QSizeF(140, 24)),
-                   Qt::AlignCenter, titles_.at(i));
+                   Qt::AlignCenter, elided);
     }
 
     QFont hf = f;
@@ -228,8 +231,9 @@ void PieMenu::paintEvent(QPaintEvent *)
     const QString hubText = (highlighted_ >= 0)
                                 ? titles_.at(highlighted_)
                                 : QStringLiteral("菜单");
+    const QString hubElided = QFontMetrics(hf).elidedText(hubText, Qt::ElideRight, 150);
     p.drawText(QRectF(c.x() - 80, c.y() - 16, 160, 32),
-               Qt::AlignCenter, hubText);
+               Qt::AlignCenter, hubElided);
 }
 
 void PieMenu::mouseMoveEvent(QMouseEvent *e)
