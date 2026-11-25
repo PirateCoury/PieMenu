@@ -6,6 +6,7 @@
 
 #include "Phase0Slices.h"
 
+#include "HotkeyHost.h"
 #include "platform/DpiHelper.h"
 #include "platform/ForegroundTracker.h"
 #include "platform/HotkeyManager.h"
@@ -25,29 +26,6 @@
 #include <QWidget>
 
 namespace {
-
-// ------------------------------------------------------------
-// 切片1宿主：隐藏窗口，承担 WM_HOTKEY 的接收与转发
-// （不需要 Q_OBJECT：仅重写虚函数，Qt 的 moc 机制不介入）
-// ------------------------------------------------------------
-class HiddenHotkeyHost : public QWidget
-{
-public:
-    explicit HiddenHotkeyHost(HotkeyManager *mgr) : mgr_(mgr) {}
-
-protected:
-    bool nativeEvent(const QByteArray &eventType, void *message,
-                     qintptr *result) override
-    {
-        if (eventType == QByteArrayLiteral("windows_generic_MSG")
-            && mgr_->handleNativeMessage(message))
-            return true;
-        return QWidget::nativeEvent(eventType, message, result);
-    }
-
-private:
-    HotkeyManager *mgr_ = nullptr;
-};
 
 // ------------------------------------------------------------
 // 切片3临时浮窗：验证无边框窗口能否可靠获得 / 交还键盘焦点
@@ -99,24 +77,8 @@ protected:
 };
 
 // ------------------------------------------------------------
-// 物理像素 → Qt 逻辑坐标：按各屏 devicePixelRatio 反算
-// agents.md §7.7：GetCursorPos(物理) 不得与 Qt 逻辑坐标混用
+// 物理像素 → Qt 逻辑坐标：已提升为 DpiHelper::physicalToLogical 共享
 // ------------------------------------------------------------
-bool physicalToLogical(const QPoint &phys, QPointF *out)
-{
-    for (const QScreen *s : QGuiApplication::screens()) {
-        const qreal dpr = s->devicePixelRatio();
-        const QRect g = s->geometry();   // Qt 逻辑坐标
-        const QRectF physRect(QPointF(g.topLeft()) * dpr,
-                              QSizeF(g.size()) * dpr);
-        if (physRect.contains(QPointF(phys))) {
-            *out = QPointF(g.topLeft())
-                   + (QPointF(phys) - physRect.topLeft()) / dpr;
-            return true;
-        }
-    }
-    return false;
-}
 
 } // namespace
 
@@ -128,7 +90,7 @@ namespace Phase0Slices {
 int runSlice1Hotkey()
 {
     HotkeyManager mgr;
-    HiddenHotkeyHost host(&mgr);
+    HotkeyHost host(&mgr);
     const quintptr hostHwnd = host.winId();   // 强制创建原生窗口
 
     // Alt+Space 是产品默认热键，但常被 PowerToys Run / uTools 等常驻工具
@@ -260,14 +222,10 @@ int runSlice3Focus()
 
     TestFocusWindow w;
     const QPoint cur = DpiHelper::cursorPhysicalPos();
-    QPointF logical;
-    if (physicalToLogical(cur, &logical)) {
-        w.move(int(logical.x()) - 110, int(logical.y()) - 110);
-        qInfo() << "[slice3] placed at cursor, phys=" << cur
-                << "logical=" << logical;
-    } else {
-        qWarning() << "[slice3] cursor not on any Qt screen, phys=" << cur;
-    }
+    const QPointF logical = DpiHelper::physicalToLogical(cur);
+    w.move(int(logical.x()) - 110, int(logical.y()) - 110);
+    qInfo() << "[slice3] placed at cursor, phys=" << cur
+            << "logical=" << logical;
     w.show();
     w.activateWindow();
     w.setFocus();

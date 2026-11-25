@@ -76,3 +76,20 @@ MonitorInfo DpiHelper::monitorAtPhysical(const QPoint &physicalPos)
         return info;
     return MonitorInfo{};
 }
+
+QPointF DpiHelper::physicalToLogical(const QPoint &physicalPos)
+{
+    const auto screens = QGuiApplication::screens();
+    for (const QScreen *s : screens) {
+        const qreal dpr = s->devicePixelRatio();
+        const QRect g = s->geometry();   // Qt 逻辑坐标
+        const QRectF physRect(QPointF(g.topLeft()) * dpr,
+                              QSizeF(g.size()) * dpr);
+        if (physRect.contains(QPointF(physicalPos))) {
+            return QPointF(g.topLeft())
+                   + (QPointF(physicalPos) - physRect.topLeft()) / dpr;
+        }
+    }
+    // 未落在任何 Qt 屏幕上（显示拓扑变化等）：保守回退原样返回
+    return QPointF(physicalPos);
+}

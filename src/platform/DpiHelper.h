@@ -8,9 +8,12 @@
 // 分层约束：对外只暴露 Qt 类型；windows.h / shcore.h 只在 .cpp。
 // ============================================================
 
+#include <QGuiApplication>
 #include <QList>
 #include <QPoint>
+#include <QPointF>
 #include <QRect>
+#include <QScreen>
 #include <QString>
 
 struct MonitorInfo {
@@ -35,4 +38,8 @@ public:
 
     // 物理坐标 → 所在显示器（MONITOR_DEFAULTTONEAREST 语义）
     static MonitorInfo monitorAtPhysical(const QPoint &physicalPos);
+
+    // 物理像素 → Qt 逻辑坐标：按各屏 devicePixelRatio 反算。
+    // 未落在任何 Qt 屏幕上时保守回退：原样返回。
+    static QPointF physicalToLogical(const QPoint &physicalPos);
 };
