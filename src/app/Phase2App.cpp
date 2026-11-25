@@ -18,6 +18,7 @@
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QDebug>
 #include <QFileInfo>
 #include <QTimer>
@@ -298,7 +299,14 @@ int run(const Options &opt)
     };
 
     if (opt.popupNow) {
-        // 验证模式：立即弹出（T-C/T-E 自动化自检）
+        // 验证模式：先预热（P0）再弹出，保证首次延迟测量走热路径；
+        // 80ms 自旋等待预热窗口完成首帧绘制后隐藏（> 50ms 隐藏定时器）
+        menu.warmUp();
+        {
+            QEventLoop spin;
+            QTimer::singleShot(80, &spin, &QEventLoop::quit);
+            spin.exec();
+        }
         popupMenu();
         qInfo() << "[phase2] cursorLogical=" << lastCenter
                 << "windowTopLeft=" << menu.pos();
@@ -326,6 +334,16 @@ int run(const Options &opt)
     }
     qInfo() << "[phase2] hotkey:" << usedCombo
             << "- press to toggle menu (Ctrl+C quits)";
+
+    // P0：常驻模式启动即预热，用户首次按热键走热路径（docs/14）
+    menu.warmUp();
+    // 验证辅助：常驻模式也支持超时自动退出（托盘/常驻烟雾测试用）
+    if (opt.timeoutMs > 0) {
+        QTimer::singleShot(opt.timeoutMs, QApplication::instance(), [] {
+            qInfo() << "[phase2] timeout, exiting";
+            QApplication::quit();
+        });
+    }
 
     QObject::connect(&mgr, &HotkeyManager::triggered, &mgr, [&]() {
         if (menu.isVisible()) {

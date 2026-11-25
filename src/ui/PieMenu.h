@@ -45,6 +45,9 @@ public:
     // closeAfterMs 毫秒后自动关闭菜单；弹出/关闭时自动清除
     void showHubMessage(const QString &text, int closeAfterMs = 1500);
 
+    // P0（docs/14）：启动时预热半透明窗口合成器管线，消除首次弹出冷启动延迟
+    void warmUp();
+
     qreal currentRadius() const { return currentRadius_; }
     void setCurrentRadius(qreal r);
 

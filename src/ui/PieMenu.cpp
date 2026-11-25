@@ -94,6 +94,21 @@ void PieMenu::closeMenu()
     emit menuClosed();
 }
 
+void PieMenu::warmUp()
+{
+    // P0（docs/14）：真实 show 一次以初始化半透明窗口的合成器管线
+    // （阶段1的 winId/grab 只覆盖光栅管线，实测首次弹出仍 155-584ms）。
+    // 屏幕外 + WA_ShowWithoutActivating：预热不可见且不抢焦点；
+    // popupAt 的显式 activateWindow/setFocus 不受该属性影响。
+    setAttribute(Qt::WA_ShowWithoutActivating, true);
+    move(-30000, -30000);
+    show();
+    QTimer::singleShot(50, this, [this] {
+        hide();
+        setAttribute(Qt::WA_ShowWithoutActivating, false);
+    });
+}
+
 void PieMenu::showHubMessage(const QString &text, int closeAfterMs)
 {
     hubMessage_ = text;
