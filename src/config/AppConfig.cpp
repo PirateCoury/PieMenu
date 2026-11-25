@@ -40,7 +40,8 @@ bool typeFromString(const QString &s, SectorSpec::Type *out)
 bool isLaunchTargetType(const QString &s)
 {
     return s == QLatin1String("exe") || s == QLatin1String("folder")
-           || s == QLatin1String("file") || s == QLatin1String("lnk");
+           || s == QLatin1String("file") || s == QLatin1String("lnk")
+           || s == QLatin1String("url");
 }
 
 QString badField(const QString &path, int index, const char *field)
@@ -113,7 +114,9 @@ bool AppConfig::load(const QString &path, AppConfig *out, QString *error)
             spec.target = so.value(QLatin1String("target")).toString().trimmed();
             if (spec.target.isEmpty())
                 return fail(badField(path, i, "target"));
-            if (!QFileInfo::exists(spec.target))
+            // url 是网络地址非文件系统路径，跳过存在性检查（docs/13 §2）
+            if (spec.targetType != QLatin1String("url")
+                && !QFileInfo::exists(spec.target))
                 return fail(badField(path, i, "target")
                             + QStringLiteral(" (not found: %1)").arg(spec.target));
             const QJsonArray argArr = so.value(QLatin1String("args")).toArray();
@@ -198,6 +201,13 @@ bool AppConfig::writeDefault(const QString &path, QString *error)
     folder.insert(QLatin1String("targetType"), QLatin1String("folder"));
     folder.insert(QLatin1String("target"), QDir::homePath());
     sectors.append(folder);
+
+    QJsonObject url;
+    url.insert(QLatin1String("type"), QLatin1String("launch"));
+    url.insert(QLatin1String("displayName"), QStringLiteral("GitHub"));
+    url.insert(QLatin1String("targetType"), QLatin1String("url"));
+    url.insert(QLatin1String("target"), QLatin1String("https://github.com"));
+    sectors.append(url);
 
     QJsonObject sc;
     sc.insert(QLatin1String("type"), QLatin1String("shortcut"));
