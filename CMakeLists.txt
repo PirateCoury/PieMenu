@@ -64,6 +64,8 @@ qt_add_executable(PieMenu
     src/platform/InputInjector.cpp
     src/platform/WindowEnumerator.h
     src/platform/WindowEnumerator.cpp
+    src/platform/Autostart.h
+    src/platform/Autostart.cpp
     src/platform/SmtcController.h
     src/platform/SmtcController.cpp
     src/ui/PieMenu.h

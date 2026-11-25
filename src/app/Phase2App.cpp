@@ -10,6 +10,7 @@
 #include "MediaAction.h"
 #include "SectorAction.h"
 #include "config/AppConfig.h"
+#include "platform/Autostart.h"
 #include "platform/DpiHelper.h"
 #include "platform/ForegroundTracker.h"
 #include "platform/HotkeyManager.h"
@@ -369,10 +370,27 @@ int run(const Options &opt)
 
     QMenu trayMenu;
     QAction *aOpen = trayMenu.addAction(QStringLiteral("打开菜单"));
+    QAction *aAuto = trayMenu.addAction(QStringLiteral("开机自启"));
+    aAuto->setCheckable(true);
     QAction *aAbout = trayMenu.addAction(QStringLiteral("关于"));
     trayMenu.addSeparator();
     QAction *aQuit = trayMenu.addAction(QStringLiteral("退出"));
     tray.setContextMenu(&trayMenu);
+
+    // 每次展开右键菜单时回显注册表真实状态（外部改动也能同步）
+    QObject::connect(&trayMenu, &QMenu::aboutToShow, &trayMenu,
+                     [aAuto]() { aAuto->setChecked(Autostart::isEnabled()); });
+    QObject::connect(aAuto, &QAction::toggled, &trayMenu,
+                     [aAuto](bool on) {
+                         QString err;
+                         if (!Autostart::setEnabled(on, &err)) {
+                             qWarning() << "[autostart] FAILED -" << err;
+                             aAuto->setChecked(!on);   // 回滚 UI
+                             return;
+                         }
+                         qInfo() << "[autostart]"
+                                 << (on ? "enabled" : "disabled");
+                     });
 
     QObject::connect(aOpen, &QAction::triggered, &trayMenu, [&]() {
         if (!menu.isVisible())
