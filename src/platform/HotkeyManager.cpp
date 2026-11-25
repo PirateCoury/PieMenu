@@ -44,7 +44,8 @@ bool Pk::parseCombo(const QString &text, quint32 *mods, quint32 *virtualKey,
         return false;
     };
 
-    const QStringList parts = text.split(u'+', Qt::SkipEmptyParts);
+    // KeepEmptyParts：拒绝 "Ctrl++Q" 式拼写错误（绝不静默重解析，docs/12 §4）
+    const QStringList parts = text.split(u'+', Qt::KeepEmptyParts);
     if (parts.isEmpty())
         return fail("empty combo string");
 
@@ -55,7 +56,7 @@ bool Pk::parseCombo(const QString &text, quint32 *mods, quint32 *virtualKey,
     for (const QString &p : parts) {
         const QString t = p.trimmed().toLower();
         if (t.isEmpty())
-            continue;
+            return fail("empty key token (check '+' placement)");
         if (t == u"ctrl" || t == u"control") {
             modsValue |= ModControl;
             continue;
@@ -94,13 +95,9 @@ bool Pk::parseCombo(const QString &text, quint32 *mods, quint32 *virtualKey,
                     break;
                 }
             }
-            if (!found) {
-                // 其它字符按当前键盘布局换算（取低字节虚拟键）
-                const ushort vkScan = VkKeyScanW(t.at(0).unicode());
-                if (vkScan == 0xFFFF)
-                    return fail("unknown key token");
-                vk = quint32(vkScan & 0xFF);
-            }
+            if (!found)
+                // 多字符令牌必须是已知键名：防止 "copy" 被静默取首字符 'C' 注入裸键的危险重解析
+                return fail("unknown key token");
         }
     }
 
