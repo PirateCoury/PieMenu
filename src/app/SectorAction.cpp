@@ -25,6 +25,16 @@ bool executeLaunch(const SectorSpec &spec, QString *error)
         return fail(QStringLiteral("startDetached failed: %1").arg(spec.target));
     }
 
+    if (spec.targetType == QLatin1String("url")) {
+        // 网络地址直接走 openUrl；无 scheme 时补 https://（docs/13 §2）
+        QUrl url(spec.target);
+        if (url.scheme().isEmpty())
+            url = QUrl(QStringLiteral("https://") + spec.target);
+        if (QDesktopServices::openUrl(url))
+            return true;
+        return fail(QStringLiteral("openUrl failed: %1").arg(url.toString()));
+    }
+
     // folder / file / lnk → QDesktopServices（内部走 ShellExecute，
     // 能正确解析 .lnk 与文件关联）
     const QUrl url = QUrl::fromLocalFile(spec.target);
