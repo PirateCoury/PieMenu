@@ -11,6 +11,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QString>
 #include <QtGlobal>
 
 // Windows 常量的平台无关镜像（值与 Win32 MOD_*/VK_* 完全一致），
@@ -28,7 +29,12 @@ enum VirtualKey : quint32 {
     VkP      = 0x50,       // VK 'P'
     VkSpace  = 0x20,       // VK_SPACE
 };
-} // namespace Pk
+
+// 解析 "Ctrl+Alt+P" 形式的组合键（Mod+Key 语法，全项目唯一实现）；
+// 恰好一个非修饰键 + 任意修饰键组合。失败返回 false 并填充 error。
+bool parseCombo(const QString &text, quint32 *mods, quint32 *virtualKey,
+                QString *error);
+} // namespace Pk // namespace Pk
 
 class HotkeyManager : public QObject
 {
