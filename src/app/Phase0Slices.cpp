@@ -131,12 +131,37 @@ int runSlice1Hotkey()
     HiddenHotkeyHost host(&mgr);
     const quintptr hostHwnd = host.winId();   // 强制创建原生窗口
 
-    if (!mgr.registerHotkey(hostHwnd, 1, Pk::ModAlt, Pk::VkSpace)) {
-        qWarning() << "[slice1] FAIL: RegisterHotKey(Alt+Space) returned false";
+    // Alt+Space 是产品默认热键，但常被 PowerToys Run / uTools 等常驻工具
+    // 全局占用；切片 1 要验证的是热键机制而非具体组合，故自动降级备选。
+    struct Combo {
+        quint32 mods;
+        quint32 vk;
+        const char *label;
+    };
+    const Combo candidates[] = {
+        {Pk::ModAlt, Pk::VkSpace, "Alt+Space"},
+        {Pk::ModControl | Pk::ModAlt, Pk::VkP, "Ctrl+Alt+P"},
+        {Pk::ModControl | Pk::ModShift, Pk::VkP, "Ctrl+Shift+P"},
+    };
+
+    QString comboLabel;
+    for (const Combo &c : candidates) {
+        if (mgr.registerHotkey(hostHwnd, 1, c.mods, c.vk)) {
+            comboLabel = QString::fromLatin1(c.label);
+            break;
+        }
+    }
+    if (comboLabel.isEmpty()) {
+        qWarning() << "[slice1] FAIL: all candidate hotkeys rejected (see gle above)";
         return 1;
     }
-    qInfo() << "[slice1] hotkey registered: Alt+Space";
-    qInfo() << "[slice1] press Alt+Space 3 times (Ctrl+C quits, 120s timeout)";
+    if (comboLabel != QLatin1String("Alt+Space")) {
+        qWarning() << "[slice1] note: Alt+Space is taken by another app"
+                      " (PowerToys Run / uTools / Listary?), falling back to"
+                   << comboLabel;
+    }
+    qInfo() << "[slice1] hotkey registered:" << comboLabel;
+    qInfo() << "[slice1] press it 3 times (Ctrl+C quits, 120s timeout)";
 
     int hits = 0;
     QObject::connect(&mgr, &HotkeyManager::triggered, &mgr, [&hits]() {
@@ -330,7 +355,25 @@ int runSlice4SendInput(const QString &targetSubstr)
             << "fgIsTarget=" << (ForegroundTracker::foregroundWindow() == target);
 
     int result = 1;
+    const bool isNotepad =
+        tid.processName.compare(QLatin1String("notepad.exe"),
+                                Qt::CaseInsensitive) == 0;
     QTimer::singleShot(80, QApplication::instance(), [&]() {
+        // 发送前复核前台仍归目标所有（80ms 内可能被其它窗口抢走）
+        const quintptr fgNow = ForegroundTracker::foregroundWindow();
+        if (fgNow != target) {
+            qWarning() << "[slice4] WARN: foreground changed before SendInput -> 0x"
+                       << QString::number(fgNow, 16);
+        }
+        // 自播种：空文档上 Ctrl+C 不会复制任何内容（属正常行为而非注入失败），
+        // 故对记事本先注入一个字符，使本切片完全自包含；其它目标仍需预置内容。
+        if (isNotepad) {
+            const bool seeded = InputInjector::sendShortcut(QStringLiteral("A"));
+            qInfo() << "[slice4] seeded char 'A' into notepad=" << seeded;
+            QEventLoop seedWait;
+            QTimer::singleShot(60, &seedWait, &QEventLoop::quit);
+            seedWait.exec();
+        }
         const bool sentA = InputInjector::sendShortcut(QStringLiteral("Ctrl+A"));
         QEventLoop loop;
         QTimer::singleShot(120, &loop, &QEventLoop::quit);
@@ -351,7 +394,9 @@ int runSlice4SendInput(const QString &targetSubstr)
             result = 0;
         } else {
             qWarning() << "[slice4] FAIL: clipboard still empty after 3s";
-            qWarning() << "[slice4] note: anti-cheat / security software may block SendInput";
+            qWarning() << "[slice4] hint 1: if the target had no selectable content,"
+                          " Ctrl+C copies nothing - type some text in it first";
+            qWarning() << "[slice4] hint 2: anti-cheat / security software may block SendInput";
         }
         QApplication::quit();
     });
