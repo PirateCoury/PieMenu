@@ -370,8 +370,10 @@ int runSlice4SendInput(const QString &targetSubstr)
         if (isNotepad) {
             const bool seeded = InputInjector::sendShortcut(QStringLiteral("A"));
             qInfo() << "[slice4] seeded char 'A' into notepad=" << seeded;
+            // 商店版记事本（WinUI）处理合成输入有延迟，等它提交后再全选，
+            // 否则 Ctrl+A 选中空文档导致 Ctrl+C 无内容可复制
             QEventLoop seedWait;
-            QTimer::singleShot(60, &seedWait, &QEventLoop::quit);
+            QTimer::singleShot(250, &seedWait, &QEventLoop::quit);
             seedWait.exec();
         }
         const bool sentA = InputInjector::sendShortcut(QStringLiteral("Ctrl+A"));
