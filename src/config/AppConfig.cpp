@@ -4,6 +4,8 @@
 
 #include "AppConfig.h"
 
+#include "platform/HotkeyManager.h"   // Pk::parseCombo（keys 语法校验）
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -123,6 +125,13 @@ bool AppConfig::load(const QString &path, AppConfig *out, QString *error)
             spec.keys = so.value(QLatin1String("keys")).toString().trimmed();
             if (spec.keys.isEmpty())
                 return fail(badField(path, i, "keys"));
+            // docs/12 Q2：加载时语法校验（Mod+Key 唯一语法源），非法 exit 2
+            quint32 mods = 0;
+            quint32 vk = 0;
+            QString parseError;
+            if (!Pk::parseCombo(spec.keys, &mods, &vk, &parseError))
+                return fail(badField(path, i, "keys")
+                            + QStringLiteral(" (%1)").arg(parseError));
             spec.targetAppId = so.value(QLatin1String("targetAppId")).toString();
         }
 
