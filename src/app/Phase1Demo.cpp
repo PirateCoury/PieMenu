@@ -59,6 +59,14 @@ int run(const Options &opt)
     menu.applyConfig(cfg);
     menu.setSectorTitles(defaultSectorTitles(opt.sectors));
 
+    // 冷启动预热：首次弹窗的一次性开销（原生窗口创建、首帧绘制、
+    // 中文字体加载）实测可达 453ms，提前到启动阶段消化，
+    // 保证首次真实弹出也满足 <100ms 验收（agents.md §5）
+    const int warmSide = int(opt.radius * 2 + 2);
+    menu.resize(warmSide, warmSide);
+    menu.winId();    // 强制提前创建原生窗口
+    menu.grab();     // 离屏渲染一帧，预热绘制管线与字体
+
     quintptr originalFg = 0;
 
     // 扇区激活：阶段1只打日志，不执行任何系统动作（范围外 MUST NOT）
