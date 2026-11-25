@@ -1,0 +1,319 @@
+// ============================================================
+// PieMenu 实现 — 行为规格见 docs/09-阶段1规格.md
+// ============================================================
+
+#include "PieMenu.h"
+
+#include <cmath>
+
+#include <QEasingCurve>
+#include <QEvent>
+#include <QFont>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
+#include <QPropertyAnimation>
+#include <QMouseEvent>
+#include <QRectF>
+#include <QTimer>
+
+namespace {
+
+// 配色（深色半透明 + 高亮蓝，与切片3验证浮窗一致）
+const QColor kSectorFill(38, 42, 50, 205);
+const QColor kSectorHighlight(70, 120, 220, 235);
+const QColor kHubFill(24, 26, 32, 235);
+const QColor kTextBright(235, 238, 245);
+
+// 弹出后多少毫秒内不响应"失活自动关闭"（避免激活过程误关）
+constexpr int kAutoCloseGuardMs = 200;
+
+} // namespace
+
+PieMenu::PieMenu(QWidget *parent)
+    : QWidget(parent)
+{
+    // Qt::Tool 不出现在任务栏；FramelessWindowHint 无边框；
+    // WA_TranslucentBackground 透明背景（agents.md §7.1 MUST）
+    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    setAttribute(Qt::WA_TranslucentBackground);
+    setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);            // 无按键也能收到 mouseMove（悬停高亮）
+    installEventFilter(this);          // §7.1：拦截 ShortcutOverride
+}
+
+void PieMenu::applyConfig(const PieMenuConfig &config)
+{
+    cfg_ = config;
+    if (cfg_.innerRadius >= cfg_.radius)
+        cfg_.innerRadius = cfg_.radius / 3.0;   // 防御：非法配置时回归默认比例
+}
+
+void PieMenu::setSectorTitles(const QStringList &titles)
+{
+    titles_ = titles;
+    if (highlighted_ >= titles_.size())
+        highlighted_ = -1;
+    update();
+}
+
+void PieMenu::popupAt(const QPointF &logicalCenter)
+{
+    const qreal side = cfg_.radius * 2 + 2;   // 1px 边距给抗锯齿描边
+    resize(int(std::ceil(side)), int(std::ceil(side)));
+    move(qRound(logicalCenter.x() - side / 2), qRound(logicalCenter.y() - side / 2));
+
+    highlighted_ = -1;
+    allowAutoClose_ = false;
+    QTimer::singleShot(kAutoCloseGuardMs, this,
+                       [this] { allowAutoClose_ = true; });
+
+    show();
+    raise();
+    activateWindow();
+    setFocus();
+    startExpandAnimation();
+}
+
+void PieMenu::closeMenu()
+{
+    if (!isVisible())
+        return;
+    if (expand_)
+        expand_->stop();
+    hide();
+    emit menuClosed();
+}
+
+void PieMenu::setCurrentRadius(qreal r)
+{
+    if (!qFuzzyCompare(currentRadius_, r)) {
+        currentRadius_ = r;
+        update();
+    }
+}
+
+void PieMenu::startExpandAnimation()
+{
+    if (!expand_) {
+        expand_ = new QPropertyAnimation(this, "currentRadius", this);
+        expand_->setEasingCurve(QEasingCurve::OutCubic);   // agents.md §7.1
+    }
+    expand_->stop();
+    expand_->setDuration(qMax(0, cfg_.animationMs));
+    expand_->setStartValue(0.0);
+    expand_->setEndValue(cfg_.radius);
+    expand_->start();
+}
+
+// ---------------- 几何辅助 ----------------
+
+QPointF PieMenu::center() const
+{
+    return QPointF(width() / 2.0, height() / 2.0);
+}
+
+QRectF PieMenu::sectorBoundingRect(qreal outerRadius) const
+{
+    const QPointF c = center();
+    return QRectF(c.x() - outerRadius, c.y() - outerRadius,
+                  outerRadius * 2, outerRadius * 2);
+}
+
+QPointF PieMenu::compassPoint(const QPointF &c, qreal r, qreal compassDeg) const
+{
+    // 罗盘角：0°=12点方向、90°=3点、顺时针（Q1 决策）
+    const qreal rad = qDegreesToRadians(compassDeg);
+    return QPointF(c.x() + r * std::sin(rad), c.y() - r * std::cos(rad));
+}
+
+int PieMenu::sectorAt(const QPointF &pos) const
+{
+    const int n = titles_.size();
+    if (n <= 0)
+        return -1;
+
+    const QPointF d = pos - center();
+    const qreal r = std::hypot(d.x(), d.y());
+    if (r < cfg_.innerRadius || r > cfg_.radius)
+        return -1;   // 死区 / 圆外（验收 T3：死区不触发）
+
+    // atan2(dx, -dy)：0°=12点、顺时针为正，规范到 [0,360)
+    qreal compass = qRadiansToDegrees(std::atan2(d.x(), -d.y()));
+    if (compass < 0)
+        compass += 360.0;
+
+    const qreal span = 360.0 / n;
+    int idx = int(compass / span);
+    if (idx >= n)
+        idx = n - 1;
+    return idx;
+}
+
+void PieMenu::setHighlighted(int index)
+{
+    if (index != highlighted_) {
+        highlighted_ = index;
+        update();
+    }
+}
+
+void PieMenu::activate(int index)
+{
+    if (index < 0 || index >= titles_.size())
+        return;
+    emit sectorActivated(index);
+}
+
+// ---------------- 事件处理 ----------------
+
+void PieMenu::paintEvent(QPaintEvent *)
+{
+    const int n = titles_.size();
+    if (n <= 0 || currentRadius_ <= 0)
+        return;
+
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    const QPointF c = center();
+    const qreal outer = currentRadius_;
+    const qreal inner = cfg_.innerRadius * (currentRadius_ / cfg_.radius);
+    const qreal span = 360.0 / n;
+
+    // 扇区：浮点路径，相邻扇区共享边界顶点 + 描边同色封缝，
+    // 解决高 DPI 下 drawPie 的 1px 缝隙（agents.md §11）
+    for (int i = 0; i < n; ++i) {
+        const QColor fill = (i == highlighted_) ? kSectorHighlight : kSectorFill;
+        QPainterPath path;
+        path.moveTo(c);
+        path.arcTo(sectorBoundingRect(outer), 90.0 - i * span, -span);
+        path.closeSubpath();
+        p.setPen(QPen(fill, 1));
+        p.setBrush(fill);
+        p.drawPath(path);
+    }
+
+    // 中心枢纽（内半径死区），显示当前高亮扇区标题
+    p.setPen(Qt::NoPen);
+    p.setBrush(kHubFill);
+    p.drawEllipse(c, inner, inner);
+
+    // 文字仅在展开完成后绘制，避免动画中文字抖动
+    if (currentRadius_ + 0.5 < cfg_.radius)
+        return;
+
+    QFont f = p.font();
+    f.setPointSize(9);
+    p.setFont(f);
+    const qreal rMid = (outer + inner) / 2;
+    for (int i = 0; i < n; ++i) {
+        const QPointF pt = compassPoint(c, rMid, (i + 0.5) * span);
+        p.setPen(kTextBright);
+        p.drawText(QRectF(pt - QPointF(70, 12), QSizeF(140, 24)),
+                   Qt::AlignCenter, titles_.at(i));
+    }
+
+    QFont hf = f;
+    hf.setPointSize(11);
+    hf.setBold(true);
+    p.setFont(hf);
+    const QString hubText = (highlighted_ >= 0)
+                                ? titles_.at(highlighted_)
+                                : QStringLiteral("菜单");
+    p.drawText(QRectF(c.x() - 80, c.y() - 16, 160, 32),
+               Qt::AlignCenter, hubText);
+}
+
+void PieMenu::mouseMoveEvent(QMouseEvent *e)
+{
+    // 悬停高亮；死区/圆外保持原高亮（docs/09 行为规格）
+    const int idx = sectorAt(e->position());
+    if (idx >= 0)
+        setHighlighted(idx);
+    QWidget::mouseMoveEvent(e);
+}
+
+void PieMenu::mousePressEvent(QMouseEvent *e)
+{
+    if (e->button() == Qt::RightButton) {
+        closeMenu();
+        return;
+    }
+    if (e->button() == Qt::LeftButton && sectorAt(e->position()) < 0) {
+        // 死区 / 圆角区点击 = 取消（Q5），按下即关，手感干脆
+        closeMenu();
+        return;
+    }
+    QWidget::mousePressEvent(e);
+}
+
+void PieMenu::mouseReleaseEvent(QMouseEvent *e)
+{
+    if (e->button() == Qt::LeftButton) {
+        const int idx = sectorAt(e->position());
+        if (idx >= 0) {
+            activate(idx);   // Q2：左键抬起时命中扇区才激活
+            return;
+        }
+    }
+    QWidget::mouseReleaseEvent(e);
+}
+
+void PieMenu::keyPressEvent(QKeyEvent *e)
+{
+    const int n = titles_.size();
+    switch (e->key()) {
+    case Qt::Key_Escape:
+        closeMenu();
+        return;
+    case Qt::Key_Right:
+    case Qt::Key_Down:
+        if (n > 0)
+            setHighlighted((qMax(highlighted_, 0) + 1) % n);   // 顺时针
+        return;
+    case Qt::Key_Left:
+    case Qt::Key_Up:
+        if (n > 0)
+            setHighlighted((qMax(highlighted_, 0) + n - 1) % n);   // 逆时针
+        return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space:
+        if (highlighted_ >= 0)
+            activate(highlighted_);
+        return;
+    default:
+        break;
+    }
+
+    // 数字键 1–9 直选（Q3）
+    const int digit = e->key() - Qt::Key_1;
+    if (digit >= 0 && digit < 9 && digit < n) {
+        activate(digit);
+        return;
+    }
+    QWidget::keyPressEvent(e);
+}
+
+bool PieMenu::event(QEvent *e)
+{
+    // 失活自动关闭：用户点击了别处 / Alt-Tab 走人（防护期内除外）
+    if (e->type() == QEvent::WindowDeactivate && allowAutoClose_) {
+        closeMenu();
+        return true;
+    }
+    return QWidget::event(e);
+}
+
+bool PieMenu::eventFilter(QObject *watched, QEvent *e)
+{
+    // agents.md §7.1：拦截 ShortcutOverride 并 accept，
+    // 使按键不被快捷键系统吞掉，落到 keyPressEvent
+    if (watched == this && e->type() == QEvent::ShortcutOverride) {
+        e->accept();
+        return true;
+    }
+    return QWidget::eventFilter(watched, e);
+}

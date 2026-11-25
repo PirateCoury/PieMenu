@@ -1,0 +1,79 @@
+#pragma once
+
+// ============================================================
+// PieMenu — 环形菜单控件（agents.md §7.1，阶段1）
+//
+// 可复用性边界（本阶段确立的分层约束）：
+//   * 纯 QWidget + QPainter 自绘，不含 windows.h、不依赖 platform/
+//   * 只通过信号上报用户意图，MUST NOT 自己执行任何系统动作
+//   * 坐标一律 Qt 逻辑坐标（物理→逻辑换算由宿主完成）
+//
+// 行为规格见 docs/09-阶段1规格.md（Q1–Q7 已确认）
+// ============================================================
+
+#include <QColor>
+#include <QList>
+#include <QString>
+#include <QWidget>
+
+// 键名与 agents.md §12 配置 JSON 一一对应，阶段2 直接映射
+struct PieMenuConfig {
+    qreal radius = 180;      // "radius"     外半径（逻辑像素）
+    qreal innerRadius = 60;  // "innerRadius" 内半径死区（逻辑像素）
+    int animationMs = 200;   // "animationMs" 展开动画时长
+};
+
+class QPropertyAnimation;
+
+class PieMenu : public QWidget
+{
+    Q_OBJECT
+    Q_PROPERTY(qreal currentRadius READ currentRadius WRITE setCurrentRadius)
+
+public:
+    explicit PieMenu(QWidget *parent = nullptr);
+
+    void applyConfig(const PieMenuConfig &config);
+    void setSectorTitles(const QStringList &titles);
+
+    // 在指定逻辑坐标处弹出（圆心 = 该点），启动展开动画并申请键盘焦点
+    void popupAt(const QPointF &logicalCenter);
+    // 关闭菜单（Esc / 激活完成 / 失活等），发出 menuClosed()
+    void closeMenu();
+
+    qreal currentRadius() const { return currentRadius_; }
+    void setCurrentRadius(qreal r);
+
+    int highlightedIndex() const { return highlighted_; }
+
+signals:
+    void sectorActivated(int index);
+    void menuClosed();
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+    bool event(QEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    QPointF center() const;
+    QRectF sectorBoundingRect(qreal outerRadius) const;
+    // 罗盘角 → 屏幕点：0°=12点、90°=3点、顺时针
+    QPointF compassPoint(const QPointF &c, qreal r, qreal compassDeg) const;
+    // 位置 → 扇区索引；-1 = 死区 / 圆外 / 无扇区
+    int sectorAt(const QPointF &pos) const;
+    void setHighlighted(int index);
+    void activate(int index);
+    void startExpandAnimation();
+
+    PieMenuConfig cfg_;
+    QStringList titles_;
+    int highlighted_ = -1;
+    qreal currentRadius_ = 0;
+    bool allowAutoClose_ = false;   // 弹出后 200ms 防护期内的失活不关闭
+    QPropertyAnimation *expand_ = nullptr;
+};
