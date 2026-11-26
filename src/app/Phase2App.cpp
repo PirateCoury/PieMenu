@@ -76,6 +76,16 @@ int run(const Options &opt)
         mainTitles << s.displayName;
     menu.setSectorTitles(mainTitles);
 
+    // P5（docs/14）：扇区自定义色与图标（未配置的保持默认外观）
+    QList<QColor> sectorColors;
+    QStringList sectorIcons;
+    for (const SectorSpec &s : std::as_const(cfg.sectors)) {
+        sectorColors << (s.color.isEmpty() ? QColor() : QColor(s.color));
+        sectorIcons << s.icon;
+    }
+    menu.setSectorColors(sectorColors);
+    menu.setSectorIcons(sectorIcons);
+
     // 阶段3：SMTC 控制器（懒初始化，首次媒体命令才建工作线程）
     Pk::SmtcController media;
 
