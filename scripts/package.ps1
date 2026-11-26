@@ -73,6 +73,39 @@ if ($LASTEXITCODE -ne 0) {
     throw "windeployqt failed. Check that -QtRoot points at an MSVC kit matching the compiler."
 }
 
+# ---------- 3.5) MSVC 运行库兜底（app-local 部署） ----------
+# windeployqt 的 --compiler-runtime 依赖 VCINSTALLDIR 环境变量（只在 VS
+# 开发者命令行里有）。普通终端运行时它会打印
+# "Cannot find Visual Studio installation directory" 并跳过运行库 ——
+# 裸机（未装 VC++ 2015-2022 运行库）双击 exe 会报缺 VCRUNTIME140.dll。
+# 这里用 vswhere（VS 自带，路径固定）主动定位 VS 的 Redist 目录，把 CRT
+# DLL 复制到 exe 同目录（微软文档支持的 app-local 部署），保证包解压即可
+# 在裸机运行；找不到时只警告不中断。
+$crtCopied = $false
+$vswhere = Join-Path (${env:ProgramFiles(x86)}) "Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    $vsRoot = & $vswhere -latest -products * `
+        -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+        -property installationPath
+    if ($vsRoot) {
+        $crtSrc = Get-Item (Join-Path $vsRoot "VC\Redist\MSVC\*\x64\Microsoft.VC14?.CRT") `
+                    -ErrorAction SilentlyContinue |
+                  Sort-Object FullName -Descending |
+                  Select-Object -First 1
+        if ($crtSrc) {
+            Copy-Item (Join-Path $crtSrc.FullName "*.dll") $staging -Force
+            $crtCopied = $true
+            Write-Host "== App-local CRT from: $($crtSrc.FullName) ==" -ForegroundColor Cyan
+        }
+    }
+}
+if (-not $crtCopied) {
+    Write-Warning "MSVC runtime NOT bundled (vswhere / VC Redist not found)."
+    Write-Warning "Target machines without VC++ 2015-2022 runtime will fail to start:"
+    Write-Warning "  install https://aka.ms/vs/17/release/vc_redist.x64.exe there,"
+    Write-Warning "  or run package.ps1 from a VS Developer Prompt (enables windeployqt --compiler-runtime)."
+}
+
 # ---------- 4) zip ----------
 if ($SkipZip) {
     Write-Host "== Package folder ready (zip skipped): $staging ==" -ForegroundColor Green
