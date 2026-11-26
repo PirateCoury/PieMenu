@@ -68,6 +68,11 @@ void PieMenu::popupAt(const QPointF &logicalCenter)
     hubMessage_.clear();
     closing_ = false;
     allowAutoClose_ = false;
+    // P3：中断进行中的渐隐（toggle 快速重开场景），否则其 finished
+    // 回调会把刚重开的菜单隐藏掉；同时复位透明度防残留
+    if (fade_)
+        fade_->stop();
+    setWindowOpacity(1.0);
     QTimer::singleShot(kAutoCloseGuardMs, this,
                        [this] { allowAutoClose_ = true; });
 
@@ -90,8 +95,39 @@ void PieMenu::closeMenu()
     hubMessage_.clear();
     if (expand_)
         expand_->stop();
-    hide();
+
+    // P3（docs/14）：menuClosed 在渐隐开始时发射——焦点转移 /
+    // 50ms SendInput 链与动画并行，时序零劣化（D2 约束）；
+    // 动画结束后才真正 hide()（finishClose）
     emit menuClosed();
+    startFadeOut();
+}
+
+void PieMenu::startFadeOut()
+{
+    // animationMs=0 时保持旧瞬时关闭行为
+    const int dur = qMin(qMax(cfg_.animationMs, 0), 150);
+    if (dur <= 0) {
+        finishClose();
+        return;
+    }
+    if (!fade_) {
+        fade_ = new QPropertyAnimation(this, "windowOpacity", this);
+        fade_->setEasingCurve(QEasingCurve::OutCubic);
+        connect(fade_, &QPropertyAnimation::finished,
+                this, &PieMenu::finishClose);
+    }
+    fade_->stop();
+    fade_->setDuration(dur);
+    fade_->setStartValue(1.0);
+    fade_->setEndValue(0.0);
+    fade_->start();
+}
+
+void PieMenu::finishClose()
+{
+    hide();
+    setWindowOpacity(1.0);   // 复位，防下次弹出透明度残留
 }
 
 void PieMenu::warmUp()

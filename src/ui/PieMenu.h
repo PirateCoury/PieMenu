@@ -52,6 +52,8 @@ public:
     void setCurrentRadius(qreal r);
 
     int highlightedIndex() const { return highlighted_; }
+    // P3：渐隐进行中（isVisible() 仍为 true，但 toggle 语义上已算关闭）
+    bool isClosing() const { return closing_; }
 
 signals:
     void sectorActivated(int index);
@@ -76,6 +78,8 @@ private:
     void setHighlighted(int index);
     void activate(int index);
     void startExpandAnimation();
+    void startFadeOut();
+    void finishClose();
 
     PieMenuConfig cfg_;
     QStringList titles_;
@@ -85,4 +89,5 @@ private:
     bool allowAutoClose_ = false;   // 弹出后 200ms 防护期内的失活不关闭
     bool closing_ = false;          // 防止 hide() 期间 WM_ACTIVATE 重入导致二次发射
     QPropertyAnimation *expand_ = nullptr;
+    QPropertyAnimation *fade_ = nullptr;   // P3：关闭渐隐（windowOpacity）
 };

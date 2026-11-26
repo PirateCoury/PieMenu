@@ -352,7 +352,9 @@ int run(const Options &opt)
     }
 
     QObject::connect(&mgr, &HotkeyManager::triggered, &mgr, [&]() {
-        if (menu.isVisible()) {
+        // P3：渐隐中（isClosing）也视为已关，热键可直接重开——
+        // popupAt 会中断渐隐并复位透明度
+        if (menu.isVisible() && !menu.isClosing()) {
             qInfo() << "[phase2] hotkey toggled -> close";
             menu.closeMenu();   // menuClosed 处理器负责恢复焦点
             return;
@@ -398,7 +400,7 @@ int run(const Options &opt)
                      });
 
     QObject::connect(aOpen, &QAction::triggered, &trayMenu, [&]() {
-        if (!menu.isVisible())
+        if (!menu.isVisible() || menu.isClosing())
             // 同理延迟：在原生菜单循环内 show/activateWindow 也应等循环退出
             QTimer::singleShot(0, QApplication::instance(), [&]() {
                 popupMenu();
@@ -421,7 +423,7 @@ int run(const Options &opt)
     QObject::connect(&tray, &QSystemTrayIcon::activated, &trayMenu,
                      [&](QSystemTrayIcon::ActivationReason reason) {
                          if (reason == QSystemTrayIcon::Trigger
-                             && !menu.isVisible())
+                             && (!menu.isVisible() || menu.isClosing()))
                              popupMenu();
                      });
     tray.show();
