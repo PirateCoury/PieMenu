@@ -59,6 +59,24 @@ void PieMenu::setSectorTitles(const QStringList &titles)
     update();
 }
 
+void PieMenu::setSectorColors(const QList<QColor> &colors)
+{
+    colors_ = colors;
+    update();
+}
+
+void PieMenu::setSectorIcons(const QStringList &iconPaths)
+{
+    // 图标仅接受 qrc 资源（docs/14 Q8），QIcon 构建按索引缓存
+    icons_ = iconPaths;
+    iconCache_.clear();
+    for (int i = 0; i < icons_.size(); ++i) {
+        if (!icons_.at(i).isEmpty())
+            iconCache_.insert(i, QIcon(icons_.at(i)));
+    }
+    update();
+}
+
 void PieMenu::popupAt(const QPointF &logicalCenter)
 {
     const qreal side = cfg_.radius * 2 + 2;   // 1px 边距给抗锯齿描边
@@ -279,7 +297,15 @@ void PieMenu::paintEvent(QPaintEvent *)
     // 扇区：浮点路径，相邻扇区共享边界顶点 + 描边同色封缝，
     // 解决高 DPI 下 drawPie 的 1px 缝隙（agents.md §11）
     for (int i = 0; i < n; ++i) {
-        const QColor fill = (i == highlighted_) ? kSectorHighlight : kSectorFill;
+        QColor fill = (i == highlighted_) ? kSectorHighlight : kSectorFill;
+        // P5：自定义色覆盖默认色（未选中 60% alpha，选中全色）
+        if (i < colors_.size() && colors_.at(i).isValid()) {
+            const QColor base = colors_.at(i);
+            fill = (i == highlighted_)
+                       ? QColor(base.red(), base.green(), base.blue(), 235)
+                       : QColor(base.red(), base.green(), base.blue(),
+                                int(base.alpha() * 0.6));
+        }
         QPainterPath path;
         path.moveTo(c);
         path.arcTo(sectorBoundingRect(outer), 90.0 - i * span, -span);
@@ -307,12 +333,24 @@ void PieMenu::paintEvent(QPaintEvent *)
         const QPointF pt = compassPoint(c, rMid, (i + 0.5) * span);
         const auto trk = tracks_.constFind(i);
         const bool hasTrack = trk != tracks_.constEnd() && !trk->title.isEmpty();
+        const bool hasIcon = i < icons_.size() && !icons_.at(i).isEmpty();
         p.setPen(kTextBright);
-        // 有曲目信息时标题上移，为两行小字让位
+        // 有图标/曲目信息时标题让位：图标占标题上方，曲目占下方
+        const int titleDy = hasTrack ? (hasIcon ? -30 : -22) : (hasIcon ? -8 : 12);
         const QString elided = fm.elidedText(titles_.at(i), Qt::ElideRight, 132);
-        p.drawText(QRectF(pt - QPointF(70, hasTrack ? 22 : 12),
+        p.drawText(QRectF(pt - QPointF(70, qreal(titleDy)),
                           QSizeF(140, 24)),
                    Qt::AlignCenter, elided);
+
+        if (hasIcon) {
+            // P5：图标画在标题上方（16 逻辑像素，抗锯齿平滑）
+            const auto it = iconCache_.constFind(i);
+            if (it != iconCache_.constEnd()) {
+                const QPixmap pm = it.value().pixmap(QSize(16, 16));
+                if (!pm.isNull())
+                    p.drawPixmap(QPointF(pt.x() - 8, pt.y() + titleDy - 20), pm);
+            }
+        }
 
         if (!hasTrack)
             continue;

@@ -12,6 +12,7 @@
 // ============================================================
 
 #include <QColor>
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -36,6 +37,12 @@ public:
 
     void applyConfig(const PieMenuConfig &config);
     void setSectorTitles(const QStringList &titles);
+
+    // P5（docs/14）：扇区自定义色（与 titles 等长，空 QColor = 默认色）；
+    // 只染扇区不改文字色（Q9）
+    void setSectorColors(const QList<QColor> &colors);
+    // P5：扇区图标（qrc 路径，与 titles 等长，空串 = 无图标）
+    void setSectorIcons(const QStringList &iconPaths);
 
     // 在指定逻辑坐标处弹出（圆心 = 该点），启动展开动画并申请键盘焦点
     void popupAt(const QPointF &logicalCenter);
@@ -90,6 +97,9 @@ private:
 
     PieMenuConfig cfg_;
     QStringList titles_;
+    QList<QColor> colors_;             // P5：空 QColor = 用默认色
+    QStringList icons_;                // P5：qrc 图标路径（空串 = 无）
+    QHash<int, QIcon> iconCache_;      // QIcon 构建开销高，按索引缓存
     QString hubMessage_;            // 非空时 hub 显示该反馈文字（docs/11）
     struct SectorTrack {
         QString title;
