@@ -7,6 +7,7 @@
 #include "Autostart.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QSettings>
 
 namespace Autostart {
@@ -30,8 +31,11 @@ bool setEnabled(bool enable, QString *error)
     QSettings run(kRunKey, QSettings::NativeFormat);
     if (enable)
         run.setValue(kValueName,
+                     // 带引号（路径含空格安全）+ 反斜杠（Windows 惯例，
+                     // applicationFilePath 返回正斜杠）
                      QStringLiteral("\"%1\"")
-                         .arg(QCoreApplication::applicationFilePath()));
+                         .arg(QDir::toNativeSeparators(
+                             QCoreApplication::applicationFilePath())));
     else
         run.remove(kValueName);
     run.sync();

@@ -394,7 +394,10 @@ int run(const Options &opt)
 
     QObject::connect(aOpen, &QAction::triggered, &trayMenu, [&]() {
         if (!menu.isVisible())
-            popupMenu();
+            // 同理延迟：在原生菜单循环内 show/activateWindow 也应等循环退出
+            QTimer::singleShot(0, QApplication::instance(), [&]() {
+                popupMenu();
+            });
     });
     QObject::connect(aAbout, &QAction::triggered, &trayMenu, []() {
         QMessageBox::about(
@@ -402,8 +405,13 @@ int run(const Options &opt)
             QStringLiteral("Windows 饼状效率菜单\nPiemenu %1\nQt %2")
                 .arg(QLatin1String(PIEMENU_VERSION), QLatin1String(QT_VERSION_STR)));
     });
+    // 退出必须延迟到托盘原生菜单循环结束后：Windows TrackPopupMenu
+    // 有自己的消息循环，在其中直接 quit() 会让 Qt 对象在原生循环
+    // 退出前被析构（实测 killTimer 跨线程警告，docs/14 P1）
     QObject::connect(aQuit, &QAction::triggered, &trayMenu, []() {
-        QApplication::quit();
+        QTimer::singleShot(0, QApplication::instance(), [] {
+            QApplication::quit();
+        });
     });
     QObject::connect(&tray, &QSystemTrayIcon::activated, &trayMenu,
                      [&](QSystemTrayIcon::ActivationReason reason) {
