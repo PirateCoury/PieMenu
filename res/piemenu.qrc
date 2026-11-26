@@ -1,5 +1,9 @@
 <RCC>
     <qresource prefix="/">
         <file>tray.png</file>
+        <file>switch.png</file>
+        <file>launch.png</file>
+        <file>shortcut.png</file>
+        <file>media.png</file>
     </qresource>
 </RCC>

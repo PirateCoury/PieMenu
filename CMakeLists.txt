@@ -72,11 +72,16 @@ qt_add_executable(PieMenu
     src/ui/PieMenu.cpp
 )
 
-# 托盘图标等资源（AUTORCC 自动编译；图标 MUST 编译进 qrc，agents.md §7.6）
+# 托盘/扇区图标等资源（AUTORCC 自动编译；图标 MUST 编译进 qrc，
+# agents.md §7.6）
 qt_add_resources(PieMenu "piemenu_res"
     PREFIX "/"
     BASE res
     FILES res/tray.png
+          res/switch.png
+          res/launch.png
+          res/shortcut.png
+          res/media.png
 )
 
 # windowsapp.lib：WinRT 激活工厂伞库（阶段3 SMTC，docs/11）
