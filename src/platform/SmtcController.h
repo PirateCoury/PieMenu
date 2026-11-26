@@ -14,6 +14,12 @@
 //
 // 错误码约定（commandFinished.error，ASCII 稳定值，宿主负责转用户文案）：
 //   no-active-session / service-not-ready / command-rejected / command-failed
+//
+// P4 曲目监视（docs/14）：watchSession 订阅 SessionsChanged /
+// MediaPropertiesChanged / PlaybackInfoChanged，变更经工作线程汇总后
+// invokeMethod 回主线程发 trackInfoChanged；title 为空 = 无活跃会话
+// （宿主回退 displayName）。事件回调在 WinRT 线程池线程触发，
+// 只做入队（weak_ptr 防析构悬垂），所有 WinRT 调用仍串行在工作线程
 // ============================================================
 
 #include <QList>
@@ -51,6 +57,10 @@ public:
     // 取第一个命中）→ commandFinished
     void sendCommand(const QString &appId, MediaCommand cmd);
 
+    // P4：监视绑定应用的 SMTC 会话（幂等，重复调用只更新目标）→
+    // 会话出现/消失、曲目变更、播放/暂停时发 trackInfoChanged（主线程）
+    void watchSession(const QString &appId);
+
 signals:
     void scanFinished(const QList<Pk::SmtcSessionInfo> &sessions);
 
@@ -60,9 +70,22 @@ signals:
                          bool ok, const QString &error,
                          const QString &verifyStatus);
 
+    // P4：title 为空 = 绑定应用无活跃会话（宿主回退 displayName）
+    void trackInfoChanged(const QString &appId, const QString &title,
+                          const QString &artist, bool playing);
+
 private:
+    void refreshTrack();   // 工作线程：重读绑定会话状态（docs/14 P4）
+
     struct Impl;
-    std::unique_ptr<Impl> d;
+    // shared_ptr：WinRT 事件回调捕获 weak_ptr<Impl>，控制器析构后
+    // 回调 lock() 失败即变 no-op（防线程池回调悬垂，docs/14 P4）
+    std::shared_ptr<Impl> d;
+
+    // P4 去重状态（仅主线程 touch，invokeMethod lambda 内）
+    QString lastTrackTitle_;
+    QString lastTrackArtist_;
+    bool lastTrackPlaying_ = false;
 };
 
 } // namespace Pk

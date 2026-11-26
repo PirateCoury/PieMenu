@@ -25,6 +25,7 @@ const QColor kSectorFill(38, 42, 50, 205);
 const QColor kSectorHighlight(70, 120, 220, 235);
 const QColor kHubFill(24, 26, 32, 235);
 const QColor kTextBright(235, 238, 245);
+const QColor kTextDim(185, 190, 200, 215);   // P4 艺术家小字
 
 // 弹出后多少毫秒内不响应"失活自动关闭"（避免激活过程误关）
 constexpr int kAutoCloseGuardMs = 200;
@@ -143,6 +144,32 @@ void PieMenu::warmUp()
         hide();
         setAttribute(Qt::WA_ShowWithoutActivating, false);
     });
+}
+
+void PieMenu::setSectorTrack(int index, const QString &title,
+                             const QString &artist, bool playing)
+{
+    if (index < 0)
+        return;
+    if (title.isEmpty() && artist.isEmpty()) {
+        if (tracks_.remove(index) > 0)
+            update();
+        return;
+    }
+    SectorTrack t;
+    t.title = title;
+    t.artist = artist;
+    t.playing = playing;
+    tracks_.insert(index, t);
+    update();
+}
+
+void PieMenu::clearSectorTracks()
+{
+    if (!tracks_.isEmpty()) {
+        tracks_.clear();
+        update();
+    }
 }
 
 void PieMenu::showHubMessage(const QString &text, int closeAfterMs)
@@ -278,11 +305,50 @@ void PieMenu::paintEvent(QPaintEvent *)
     const qreal rMid = (outer + inner) / 2;
     for (int i = 0; i < n; ++i) {
         const QPointF pt = compassPoint(c, rMid, (i + 0.5) * span);
+        const auto trk = tracks_.constFind(i);
+        const bool hasTrack = trk != tracks_.constEnd() && !trk->title.isEmpty();
         p.setPen(kTextBright);
-        // 长标题（如窗口选择器的进程名 - 标题）省略号截断，避免溢出扇区
+        // 有曲目信息时标题上移，为两行小字让位
         const QString elided = fm.elidedText(titles_.at(i), Qt::ElideRight, 132);
-        p.drawText(QRectF(pt - QPointF(70, 12), QSizeF(140, 24)),
+        p.drawText(QRectF(pt - QPointF(70, hasTrack ? 22 : 12),
+                          QSizeF(140, 24)),
                    Qt::AlignCenter, elided);
+
+        if (!hasTrack)
+            continue;
+
+        // P4（docs/14）：状态角标（矢量画）+ 曲名 + 艺术家小字
+        {
+            p.setPen(Qt::NoPen);
+            p.setBrush(kTextBright);
+            const QPointF g(pt.x() - 62, pt.y() + 8);
+            if (trk->playing) {
+                QPolygonF tri;
+                tri << QPointF(g.x(), g.y() - 4)
+                    << QPointF(g.x(), g.y() + 4)
+                    << QPointF(g.x() + 7, g.y());
+                p.drawPolygon(tri);
+            } else {
+                p.drawRoundedRect(QRectF(g.x(), g.y() - 4, 2.5, 8), 1, 1);
+                p.drawRoundedRect(QRectF(g.x() + 4.5, g.y() - 4, 2.5, 8), 1, 1);
+            }
+        }
+        QFont sf = f;
+        sf.setPointSize(8);
+        p.setFont(sf);
+        p.setPen(kTextBright);
+        const QFontMetrics sfm(p.fontMetrics());
+        const QString song = sfm.elidedText(trk->title, Qt::ElideRight, 106);
+        p.drawText(QRectF(pt.x() - 52, pt.y() + 2, 106, 13),
+                   Qt::AlignVCenter | Qt::AlignLeft, song);
+        QFont af2 = f;
+        af2.setPointSize(7);
+        p.setFont(af2);
+        p.setPen(kTextDim);
+        const QString art = QFontMetrics(af2).elidedText(trk->artist,
+                                                         Qt::ElideRight, 120);
+        p.drawText(QRectF(pt.x() - 60, pt.y() + 15, 120, 11),
+                   Qt::AlignVCenter | Qt::AlignLeft, art);
     }
 
     if (!hubMessage_.isEmpty()) {

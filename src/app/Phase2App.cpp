@@ -79,6 +79,33 @@ int run(const Options &opt)
     // 阶段3：SMTC 控制器（懒初始化，首次媒体命令才建工作线程）
     Pk::SmtcController media;
 
+    // ---- P4 曲目监视接线（docs/14）-----------------------------
+    // 数据源：trackInfoChanged → 本地缓存 → 弹出/更新时应用到扇区；
+    // 监视目标：首个 media 扇区的绑定应用（MVP 单监视目标）
+    int mediaSectorIdx = -1;
+    QString mediaAppId;
+    for (int i = 0; i < cfg.sectors.size(); ++i) {
+        if (cfg.sectors.at(i).type == SectorSpec::Type::Media) {
+            mediaSectorIdx = i;
+            mediaAppId = cfg.sectors.at(i).targetAppId;
+            break;
+        }
+    }
+    QString trackTitle;
+    QString trackArtist;
+    bool trackPlaying = false;
+    auto applyTrackToMenu = [&]() {
+        if (mediaSectorIdx < 0)
+            return;
+        for (int i = 0; i < cfg.sectors.size(); ++i) {
+            const SectorSpec &s = cfg.sectors.at(i);
+            if (s.type == SectorSpec::Type::Media
+                && QString::compare(s.targetAppId, mediaAppId,
+                                    Qt::CaseInsensitive) == 0)
+                menu.setSectorTrack(i, trackTitle, trackArtist, trackPlaying);
+        }
+    };
+
     const int warmSide = int(cfg.menu.radius * 2 + 2);
     menu.resize(warmSide, warmSide);
     menu.winId();    // 提前创建原生窗口
@@ -121,6 +148,7 @@ int run(const Options &opt)
                                                 + e.identity.title;
 
                                      mode = Mode::Picker;
+                                     menu.clearSectorTracks();   // P4：索引被窗口列表复用，清曲目
                                      menu.setSectorTitles(titles);
                                      QElapsedTimer pickerLatency;
                                      pickerLatency.start();
@@ -285,6 +313,27 @@ int run(const Options &opt)
                          menu.showHubMessage(userMsg, 1500);
                      });
 
+    // ---- 5c. P4 曲目推送（docs/14）--------------------------------
+    // 延迟 500ms 启动监视：避开启动窗口，不影响弹出延迟验收线
+    if (mediaSectorIdx >= 0) {
+        QTimer::singleShot(500, QApplication::instance(), [&, appId = mediaAppId] {
+            qInfo() << "[track] watching" << appId;
+            media.watchSession(appId);
+        });
+    }
+    QObject::connect(&media, &Pk::SmtcController::trackInfoChanged, &menu,
+                     [&](const QString &appId, const QString &title,
+                         const QString &artist, bool playing) {
+                         // 控制台 ASCII（中文标题乱码为显示问题，UI 无恙）
+                         qInfo() << "[track]" << appId << "playing=" << playing
+                                 << "title=" << title << "artist=" << artist;
+                         trackTitle = title;
+                         trackArtist = artist;
+                         trackPlaying = playing;
+                         if (mode == Mode::Main)
+                             applyTrackToMenu();
+                     });
+
     // ---- 6. 弹出动作（热键 toggle / popup-now 共用） -------------
     QElapsedTimer latency;
     auto popupMenu = [&]() {
@@ -295,6 +344,7 @@ int run(const Options &opt)
         pendingShortcutKeys.clear();     // 防御：新弹出前复位待注入状态
         pendingShortcutTarget = 0;
         menu.setSectorTitles(mainTitles);
+        applyTrackToMenu();   // P4：主菜单弹出时恢复曲目显示
         const QPoint cur = DpiHelper::cursorPhysicalPos();
         lastCenter = DpiHelper::physicalToLogical(cur);
 

@@ -13,6 +13,7 @@
 
 #include <QColor>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QWidget>
 
@@ -55,6 +56,12 @@ public:
     // P3：渐隐进行中（isVisible() 仍为 true，但 toggle 语义上已算关闭）
     bool isClosing() const { return closing_; }
 
+    // P4（docs/14）：媒体扇区曲目信息；title 空 = 无会话（回退仅 displayName）
+    void setSectorTrack(int index, const QString &title, const QString &artist,
+                        bool playing);
+    // 进入窗口选择器模式时清除（扇区索引被窗口列表复用，避免串显）
+    void clearSectorTracks();
+
 signals:
     void sectorActivated(int index);
     void menuClosed();
@@ -84,6 +91,12 @@ private:
     PieMenuConfig cfg_;
     QStringList titles_;
     QString hubMessage_;            // 非空时 hub 显示该反馈文字（docs/11）
+    struct SectorTrack {
+        QString title;
+        QString artist;
+        bool playing = false;
+    };
+    QMap<int, SectorTrack> tracks_; // P4：扇区索引 → 曲目信息（docs/14）
     int highlighted_ = -1;
     qreal currentRadius_ = 0;
     bool allowAutoClose_ = false;   // 弹出后 200ms 防护期内的失活不关闭

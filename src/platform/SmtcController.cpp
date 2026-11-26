@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -94,6 +95,16 @@ struct SmtcController::Impl
     std::deque<std::function<void()>> tasks;
     bool quitting = false;
 
+    // ---- P4 曲目监视（mtx 保护；WinRT 对象仅工作线程触碰）----
+    QString watchAppId;                 // 正在监视的绑定应用
+    bool watchRequested = false;
+    winrt::event_token mgrToken{};      // manager.SessionsChanged
+    bool mgrSubscribed = false;
+    GlobalSystemMediaTransportControlsSession watchedSession{nullptr};
+    winrt::event_token propToken{};     // session.MediaPropertiesChanged
+    winrt::event_token playToken{};     // session.PlaybackInfoChanged
+    bool sessionSubscribed = false;
+
     // ---- 仅工作线程访问 ----
     GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
     bool managerReady = false;
@@ -140,6 +151,39 @@ struct SmtcController::Impl
         cv.notify_all();
     }
 
+    // P4：重新订阅绑定会话级事件（每次 refresh 都重订——会话对象可能
+    // 被投影层重新包装，统一重订最稳）。仅工作线程调用
+    void subscribeSession(SmtcController *q, const std::shared_ptr<Impl> &self,
+                          const GlobalSystemMediaTransportControlsSession &s)
+    {
+        std::weak_ptr<Impl> wp = self;
+        // 事件回调在 WinRT 线程池触发：只入队一个 refresh 任务；
+        // weak_ptr 保证控制器析构后回调变 no-op，不悬垂
+        auto onEvent = [wp, q](auto &&, auto &&) {
+            if (auto impl = wp.lock())
+                impl->post(q, [q] { q->refreshTrack(); });
+        };
+        if (sessionSubscribed) {
+            try { watchedSession.MediaPropertiesChanged(propToken); } catch (...) {}
+            try { watchedSession.PlaybackInfoChanged(playToken); } catch (...) {}
+        }
+        watchedSession = s;
+        propToken = s.MediaPropertiesChanged(onEvent);
+        playToken = s.PlaybackInfoChanged(onEvent);
+        sessionSubscribed = true;
+    }
+
+    // 仅工作线程：解除会话级订阅（会话消失时）
+    void unsubscribeSession()
+    {
+        if (!sessionSubscribed)
+            return;
+        try { watchedSession.MediaPropertiesChanged(propToken); } catch (...) {}
+        try { watchedSession.PlaybackInfoChanged(playToken); } catch (...) {}
+        watchedSession = nullptr;
+        sessionSubscribed = false;
+    }
+
     // 仅工作线程调用：懒初始化 SessionManager + 冷启动重试（docs/11 §3.3）
     bool ensureManager(QString *error)
     {
@@ -167,14 +211,24 @@ struct SmtcController::Impl
 };
 
 SmtcController::SmtcController(QObject *parent)
-    : QObject(parent), d(std::make_unique<Impl>())
+    : QObject(parent), d(std::make_shared<Impl>())
 {
 }
 
 SmtcController::~SmtcController()
 {
+    // 先解除事件订阅再停线程：防止析构后线程池回调仍触发任务入队
     {
         std::lock_guard<std::mutex> lk(d->mtx);
+        if (d->mgrSubscribed) {
+            try { d->manager.SessionsChanged(d->mgrToken); } catch (...) {}
+            d->mgrSubscribed = false;
+        }
+        if (d->sessionSubscribed) {
+            try { d->watchedSession.MediaPropertiesChanged(d->propToken); } catch (...) {}
+            try { d->watchedSession.PlaybackInfoChanged(d->playToken); } catch (...) {}
+            d->sessionSubscribed = false;
+        }
         d->quitting = true;
     }
     d->cv.notify_all();
@@ -303,6 +357,103 @@ void SmtcController::sendCommand(const QString &appId, MediaCommand cmd)
             },
             Qt::QueuedConnection);
     });
+}
+
+void SmtcController::watchSession(const QString &appId)
+{
+    if (appId.isEmpty())
+        return;
+    d->post(this, [this, appId] {
+        if (!d->ensureManager(nullptr)) {
+            qWarning() << "[smtc] watch unavailable (service-not-ready)";
+            return;   // 宿主侧扇区保持 displayName 回退显示
+        }
+
+        {
+            std::lock_guard<std::mutex> lk(d->mtx);
+            d->watchAppId = appId;
+            d->watchRequested = true;
+            if (!d->mgrSubscribed) {
+                // 一次性订阅会话列表变化（增/删）；内容变化走会话级事件
+                std::weak_ptr<Impl> wp = d;
+                SmtcController *ctrl = this;
+                auto onSessionsChanged = [wp, ctrl](auto &&, auto &&) {
+                    if (auto impl = wp.lock())
+                        impl->post(ctrl, [ctrl] { ctrl->refreshTrack(); });
+                };
+                d->mgrToken = d->manager.SessionsChanged(onSessionsChanged);
+                d->mgrSubscribed = true;
+            }
+        }
+        refreshTrack();   // 首次读当前状态
+    });
+}
+
+void SmtcController::refreshTrack()
+{
+    // 工作线程。读取绑定会话的曲目/艺术家/状态，回主线程发信号
+    QString appId;
+    {
+        std::lock_guard<std::mutex> lk(d->mtx);
+        appId = d->watchAppId;
+    }
+    if (appId.isEmpty() || !d->ensureManager(nullptr))
+        return;
+
+    GlobalSystemMediaTransportControlsSession session{nullptr};
+    try {
+        auto sessions = d->manager.GetSessions();
+        for (const auto &s : sessions) {
+            if (QString::compare(qs(s.SourceAppUserModelId()), appId,
+                                 Qt::CaseInsensitive) == 0) {
+                session = s;
+                break;
+            }
+        }
+    } catch (const winrt::hresult_error &e) {
+        qWarning() << "[smtc] watch GetSessions failed:" << qs(e.message());
+        return;
+    } catch (...) {
+        qWarning() << "[smtc] watch GetSessions failed (unknown error)";
+        return;
+    }
+
+    QString title;
+    QString artist;
+    bool playing = false;
+
+    if (!session) {
+        d->unsubscribeSession();   // 会话消失 → 清空回退
+    } else {
+        d->subscribeSession(this, d, session);
+        try {
+            const auto props = session.TryGetMediaPropertiesAsync().get();
+            title = qs(props.Title());
+            artist = qs(props.Artist());
+        } catch (...) {
+        }
+        try {
+            playing = session.GetPlaybackInfo().PlaybackStatus()
+                      == GlobalSystemMediaTransportControlsSessionPlaybackStatus
+                             ::Playing;
+        } catch (...) {
+        }
+    }
+
+    // 回主线程发射；去重（PlaybackInfoChanged 伴随 Changing 连发，
+    // 避免无谓的 update()）
+    QMetaObject::invokeMethod(
+        this,
+        [this, appId, title, artist, playing] {
+            if (title == lastTrackTitle_ && artist == lastTrackArtist_
+                && playing == lastTrackPlaying_)
+                return;
+            lastTrackTitle_ = title;
+            lastTrackArtist_ = artist;
+            lastTrackPlaying_ = playing;
+            emit trackInfoChanged(appId, title, artist, playing);
+        },
+        Qt::QueuedConnection);
 }
 
 } // namespace Pk
