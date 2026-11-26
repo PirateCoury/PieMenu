@@ -6,6 +6,7 @@
 
 #include "platform/HotkeyManager.h"   // Pk::parseCombo（keys 语法校验）
 
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -106,6 +107,18 @@ bool AppConfig::load(const QString &path, AppConfig *out, QString *error)
         if (spec.displayName.isEmpty())
             return fail(badField(path, i, "displayName"));
 
+        // P5（docs/14）：可选 color / icon；fail-fast 与整体校验策略一致
+        spec.color = so.value(QLatin1String("color")).toString().trimmed();
+        if (!spec.color.isEmpty()
+            && !QColor::isValidColor(spec.color))
+            return fail(badField(path, i, "color")
+                        + QStringLiteral(" (invalid '%1')").arg(spec.color));
+        spec.icon = so.value(QLatin1String("icon")).toString().trimmed();
+        if (!spec.icon.isEmpty() && !QFile::exists(spec.icon))
+            return fail(badField(path, i, "icon")
+                        + QStringLiteral(" (qrc resource not found: %1)")
+                              .arg(spec.icon));
+
         if (spec.type == SectorSpec::Type::Launch) {
             spec.targetType = so.value(QLatin1String("targetType")).toString();
             if (!isLaunchTargetType(spec.targetType))
@@ -185,6 +198,7 @@ bool AppConfig::writeDefault(const QString &path, QString *error)
     QJsonObject sw;
     sw.insert(QLatin1String("type"), QLatin1String("switchWindow"));
     sw.insert(QLatin1String("displayName"), QStringLiteral("切换窗口"));
+    sw.insert(QLatin1String("icon"), QLatin1String(":/switch.png"));
     sectors.append(sw);
 
     QJsonObject exe;
@@ -207,17 +221,21 @@ bool AppConfig::writeDefault(const QString &path, QString *error)
     url.insert(QLatin1String("displayName"), QStringLiteral("GitHub"));
     url.insert(QLatin1String("targetType"), QLatin1String("url"));
     url.insert(QLatin1String("target"), QLatin1String("https://github.com"));
+    url.insert(QLatin1String("icon"), QLatin1String(":/launch.png"));
     sectors.append(url);
 
     QJsonObject sc;
     sc.insert(QLatin1String("type"), QLatin1String("shortcut"));
     sc.insert(QLatin1String("displayName"), QStringLiteral("复制"));
     sc.insert(QLatin1String("keys"), QLatin1String("Ctrl+C"));
+    sc.insert(QLatin1String("color"), QLatin1String("#2E7D32"));   // 示范自定义色
+    sc.insert(QLatin1String("icon"), QLatin1String(":/shortcut.png"));
     sectors.append(sc);
 
     QJsonObject media;
     media.insert(QLatin1String("type"), QLatin1String("media"));
     media.insert(QLatin1String("displayName"), QStringLiteral("媒体控制"));
+    media.insert(QLatin1String("icon"), QLatin1String(":/media.png"));
     media.insert(QLatin1String("targetAppId"), QLatin1String("Spotify.exe"));
     media.insert(QLatin1String("action"), QLatin1String("playPause"));
     sectors.append(media);

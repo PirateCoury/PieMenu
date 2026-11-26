@@ -23,8 +23,13 @@ struct SectorSpec {
     Type type = Type::SwitchWindow;
     QString displayName;
 
+    // P5（docs/14）：可选自定义色（"#RRGGBB" / "#AARRGGBB"，空 = 默认色）
+    QString color;
+    // P5：可选图标（仅 qrc 内置资源路径，如 ":/launch.png"）
+    QString icon;
+
     // launch
-    QString targetType;     // exe | folder | file | lnk
+    QString targetType;     // exe | folder | file | lnk | url
     QString target;
     QStringList args;       // 仅 exe 使用
 
