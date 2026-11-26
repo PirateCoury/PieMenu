@@ -100,9 +100,11 @@ else()
     target_compile_options(PieMenu PRIVATE -Wall -Wextra)
 endif()
 
-# 阶段 4 前保留控制台子系统，便于查看 qDebug 日志；
-# 正式发布打包时打开下面一行即可隐藏控制台窗口：
-# set_target_properties(PieMenu PROPERTIES WIN32_EXECUTABLE ON)
+# 控制台子系统按构建配置区分：Debug 保留控制台（qDebug 日志可见，
+# 開发期必需）；Release 用 Windows 子系统（无黑框，托盘常驻应用
+# 不适合带控制台）。$<CONFIG:Release> 是生成器表达式，VS 多配置
+# 生成器下按当前构建配置自动取 0/1，打包时无需手动开关。
+set_target_properties(PieMenu PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 
 # ---- 安装占位 --------------------------------------------------
 # 发布采用绿色便携包（windeployqt 收集依赖），见 scripts/package.ps1；
