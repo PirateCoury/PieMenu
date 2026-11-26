@@ -366,9 +366,14 @@ int run(const Options &opt)
     // 本应用无常驻主窗口，托盘即主入口（docs/14 Q3）；"退出"是 GUI
     // 唯一正常退出途径（发布版隐藏控制台后 Ctrl+C 不可用）。
     QSystemTrayIcon tray(QIcon(QStringLiteral(":/tray.png")));
-    tray.setToolTip(QStringLiteral("PieMenu — %1").arg(usedCombo));
 
     QMenu trayMenu;
+    // 热键放进菜单首行（禁用态标题）：tooltip 受 Windows shell 悬停
+    // 策略影响未必显示（docs/14 P1 验收项改为菜单标题兼看）
+    QAction *aTitle = trayMenu.addAction(
+        QStringLiteral("PieMenu — %1").arg(usedCombo));
+    aTitle->setEnabled(false);
+    trayMenu.addSeparator();
     QAction *aOpen = trayMenu.addAction(QStringLiteral("打开菜单"));
     QAction *aAuto = trayMenu.addAction(QStringLiteral("开机自启"));
     aAuto->setCheckable(true);
@@ -420,6 +425,9 @@ int run(const Options &opt)
                              popupMenu();
                      });
     tray.show();
+    // tooltip 在 show() 之后设置（NIM_MODIFY 路径），排除时序变量；
+    // Windows shell 需悬停约 1s 才显示 info tip
+    tray.setToolTip(QStringLiteral("PieMenu — %1").arg(usedCombo));
     qInfo() << "[phase2] tray icon shown (left-click: popup, right-click: menu)";
 
     QApplication::exec();
